@@ -1,5 +1,17 @@
 /* OKS shared frontend v2. Sheet-driven via publicConfig; safe fallbacks below. */
 const OKS_API_URL = 'https://script.google.com/macros/s/AKfycby6_yxsf4YQLo5qWSh4LnQGeZN0yciP4akwcNGqFhOMzayh2w_OTE7HxSqhT2upF462/exec';
+async function api(action, payload, tokenKey) {
+  const body = Object.assign({}, payload || {}, { action });
+  if (tokenKey) { try { body.token = sessionStorage.getItem(tokenKey) || ''; } catch (e) { body.token = ''; } }
+  let res;
+  try {
+    res = await fetch(OKS_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  } catch (e) { throw new Error('Network error. Please check your connection and try again.'); }
+  let data;
+  try { data = await res.json(); } catch (e) { throw new Error('Server response error. Please try again.'); }
+  if (!data || data.ok !== true) throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+  return data.data;
+}
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = (v) => '₹' + Number(v || 0).toLocaleString('en-IN');
