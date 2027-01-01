@@ -78,7 +78,6 @@ function gotoTab(tab) { currentTab = tab;
 let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
 function renderSubBanner() { if (!tenant) return;
   const active = tenant.subscriptionStatus === 'active' && new Date(tenant.subscriptionExpiry) > new Date();
-  const upi = cfgUpi();
   const pending = tenant.pendingUtr;
   $('subBanner').innerHTML = portalCardHtml(tenant) +
     (pending ? '<p class="muted" style="margin-top:12px">Payment waiting for OfBuzz approval: <b>' +
@@ -87,7 +86,7 @@ function renderSubBanner() { if (!tenant) return;
       (tenant.pendingCouponCode ? ' with coupon <b>' + esc(tenant.pendingCouponCode) + '</b> (' +
         esc(tenant.pendingCouponPercent) + '% off, claimed in your name)' : '') +
       '. Please do not pay again for the same plan.</p>' : '') +
-    '<details class="sub-details"' + (active && !pending ? '' : ' open') + '><summary>' + (active ? 'Renew or add groups' : 'Activate your subscription') + '</summary>' +
+    '<details class="sub-details" id="subDetails"><summary>' + (active ? 'Renew or add groups' : 'Activate your subscription') + '</summary>' +
     '<form id="subForm" style="margin-top:14px">' +
     '<div class="plan-picker">' +
     '<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly">' +
@@ -100,18 +99,35 @@ function renderSubBanner() { if (!tenant) return;
     esc(Math.max(1, Number(tenant.subscriptionGroups) || Number(tenant.groupLimit) || 1)) + '" inputmode="numeric">' +
     '<div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>' +
     couponBoxHtml('renew') +
-    '<p class="muted">Pay on the OfBuzz UPI <b>' + esc(upi) + '</b>, then submit the UTR and screenshot. ' +
+    '<p class="muted">Scan the payment QR code below (the amount is filled in), or pay on the OfBuzz UPI <b id="subUpiText"></b>, then submit the UTR and screenshot. ' +
     (active ? 'Your current plan stays active while OfBuzz verifies the payment.'
             : 'The portal goes live after OfBuzz approval.') + ' Unlimited members.</p>' +
     '<p><a class="btn small" id="payUpiBtn" href="#">Pay via UPI App</a>' +
     '<button type="button" class="small secondary" id="copySubUpi">Copy UPI</button>' +
     '<button type="button" class="small secondary" id="copySubString">Copy Payment String</button></p>' +
+    '<div class="pay-qr" id="subQrBox"></div>' +
+    '<label class="qr-string-label">Payment String (for copy-paste, if scanning is not possible)</label>' +
     '<div class="qr-text" id="subQrText">Loading price…</div><div class="row">' +
     '<div><label id="renewUtrLabel">UTR</label><input name="utr" placeholder="UTR"></div>' +
     '<div><label>Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf"></div></div>' +
     '<p><button type="submit">Submit Subscription Payment</button>' +
     '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form></details>';
   let payLink = '';
+  /* UPI/QR load only when the jeweller opens the renewal payment section,
+     and are cleared again when it is closed. Dashboard shows neither. */
+  let payDetails = null, payLoading = false;
+  const loadPayDetails = async () => {
+    if (payDetails || payLoading) return; payLoading = true;
+    showPaymentQrMessage('subQrBox', 'Loading payment QR code…');
+    try { payDetails = await api('paymentDetails', {}, TOKEN); }
+    catch (e) { payDetails = null;
+      showPaymentQrMessage('subQrBox', 'Payment QR code could not be loaded. Please close and open this section again, or tap Support for help.');
+      statusMsg(e.message, 'err'); }
+    payLoading = false; updateCalc();
+  };
+  $('subDetails').addEventListener('toggle', (ev) => {
+    if (ev.target.open) loadPayDetails();
+    else { payDetails = null; payLink = ''; updateCalc(); } });
   couponCtrl = bindCouponBox('renew', { tokenKey: TOKEN,
     getPeriod: () => subPeriod, getGroups: () => subGroups,
     onChange: () => updateCalc() });
@@ -136,14 +152,23 @@ function renderSubBanner() { if (!tenant) return;
       : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
     $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
       : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
-    payLink = subAmount == null || subAmount === 0 ? ''
-      : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription ' + tenant.slug);
+    payLink = !payDetails || subAmount == null || subAmount === 0 ? ''
+      : upiLink(payDetails.upiId, payDetails.payeeName, subAmount, 'OKS subscription ' + tenant.slug);
+    const upiText = $('subUpiText'); if (upiText) upiText.textContent = payDetails ? payDetails.upiId : '';
     $('payUpiBtn').href = payLink || '#';
     setBtnLabel($('payUpiBtn'), checking ? 'Checking coupon…'
       : subAmount == null ? 'Loading price…'
       : subAmount === 0 ? 'No Payment Needed'
       : 'Pay ' + money(subAmount) + ' via UPI App');
-    $('subQrText').textContent = checking ? 'Checking your coupon…'
+    if (!payDetails) showPaymentQrMessage('subQrBox',
+      'Your payment QR code with the amount filled in will appear here when you open the renewal payment.');
+    else if (checking) showPaymentQrMessage('subQrBox', 'Checking your coupon…');
+    else if (subAmount === 0) showPaymentQrMessage('subQrBox',
+      'No payment needed — your 100% coupon is claimed. Submit below and wait for OfBuzz approval.');
+    else if (payLink) showPaymentQr('subQrBox', payLink, subAmount);
+    else showPaymentQrMessage('subQrBox', 'Loading price…');
+    $('subQrText').textContent = !payDetails ? 'The payment string will appear here when you open the renewal payment.'
+      : checking ? 'Checking your coupon…'
       : subAmount === 0 ? 'No payment needed — your 100% coupon is claimed. Submit below for OfBuzz approval.'
       : payLink || 'Loading price…';
     const utrLabel = $('renewUtrLabel');
@@ -153,7 +178,7 @@ function renderSubBanner() { if (!tenant) return;
   $('groupCount').addEventListener('input', () => { updateCalc(); if (couponCtrl) couponCtrl.revalidate(); });
   updateCalc();
   const f = $('subForm');
-  $('copySubUpi').onclick = () => copyText(upi, 'OfBuzz UPI copied');
+  $('copySubUpi').onclick = () => { if (payDetails) copyText(payDetails.upiId, 'OfBuzz UPI copied'); };
   $('copySubString').onclick = () => copyText(payLink, 'Payment string copied');
   f.onsubmit = async (ev) => { ev.preventDefault();
     if (couponCtrl && couponCtrl.isChecking()) { statusMsg('Your coupon is being checked. Please wait a moment, then submit.', 'err'); return; }
