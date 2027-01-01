@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src https:; frame-src blob:">
+<title>OfBuzz Admin — OKS</title><link rel="stylesheet" href="oks.css"></head>
+<body>
+<div class="announce hidden" data-cfg-announcement></div>
+<header class="top"><div class="brandwrap"><img data-cfg-logo alt="OfBuzz logo">
+<div class="brand"><span data-cfg="brandName">OKS</span><small>OfBuzz Admin</small></div></div>
+<nav><a href="index.html">Home</a>
+<button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
+<button type="button" class="small secondary" data-theme-toggle>Dark</button>
+<a href="#" id="logout" class="hidden">Logout</a></nav></header>
+<div id="statusBar" class="status-bar hidden" role="status" aria-live="polite"></div>
+<div class="timebar"><span class="live-clock" data-clock></span><span class="last-updated" id="lastUpdated"></span></div>
+<main>
+<section class="card" id="loginCard"><h2>OfBuzz Admin Login</h2>
+<p class="greeting" id="loginGreeting"></p>
+<form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
+<label>Password</label><input name="password" type="password" required autocomplete="current-password">
+<p><button type="submit">Login</button></p></form>
+<p class="muted">Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
+Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
+
+<section id="panel" class="hidden">
+<div class="card"><p class="greeting" id="greeting"></p><p class="greeting-sub" id="greetingSub"></p>
+<p><button type="button" class="secondary" id="refreshAll">Refresh Dashboard</button>
+<button type="button" class="secondary" id="masterExport">Master Export (JSON)</button>
+<button type="button" class="secondary" id="masterExportCsv">Master Export (CSV)</button></p></div>
+
+<div class="grid" id="statsGrid" style="margin-top:16px"></div>
+
+<div class="card" style="margin-top:16px"><h3>Pending Subscriptions — Approval Queue</h3>
+<div id="pendingList"></div></div>
+
+<div class="card" style="margin-top:16px"><h3>Jewellers</h3>
+<div class="row"><div><label>Search</label><input id="search" placeholder="Business / owner / email / slug / city"></div>
+<div><label>Status Filter</label><select id="statusFilter"><option value="">All</option>
+<option value="active">Active subscription</option><option value="pending-approval">Pending approval</option>
+<option value="suspended">Suspended</option><option value="expired">Expired</option></select></div></div>
+<div id="tenantList" style="margin-top:12px"></div></div>
+
+<div class="card" style="margin-top:16px"><h3>Settings Manager — Sheet-Driven Content</h3>
+<p class="muted">Whatever you change here appears on the website — pricing, UPI, hero, features, FAQ, announcement, footer and theme. No code changes needed.</p>
+<p id="presetBtns"></p>
+<form id="addSettingForm"><div class="row">
+<div><label>Setting Key</label><input name="key" placeholder="e.g. subscriptionPrice" required></div>
+<div><label>Value</label><input name="value" placeholder="Value"></div></div>
+<label>Long Value (for features, FAQ and hero — leave the field above empty)</label>
+<textarea name="longValue" placeholder='JSON or line format: Title|Text'></textarea>
+<p><button type="submit">Add / Save Setting</button>
+<button type="button" class="secondary" id="settingsRefresh">Refresh Settings</button></p></form>
+<div id="settingsList" style="margin-top:12px"></div></div>
+
+<div class="card" style="margin-top:16px"><h3>Master Audit Log</h3>
+<label>Search audit</label><input id="auditSearch" placeholder="Actor / action / details">
+<div id="auditList" style="margin-top:12px"></div></div>
+</section>
+</main>
+<footer><span data-cfg="footerText"></span></footer>
+<script src="oks.js"></script>
+<script>
+const TOKEN = 'oks_super_token';
+let tenants = [], settings = [], audit = [], tPage = 1, aPage = 1, sPage = 1, adminName = '';
+const PRESETS = ['brandName','tagline','logoUrl','heroTitle','heroSubtitle','announcement','featuresJson',
+  'subscriptionPrice','ofbuzzUpiId','payeeName','pricingNote','supportEmail','demoPhone','footerText','themeColor','faqJson'];
+$('loginGreeting').textContent = greeting('');
+loadPublicConfig();
+$('loginForm').onsubmit = async (ev) => { ev.preventDefault();
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Logging in…');
+  try { const d = await api('login', formData(ev.target));
+    if (!d.user || d.user.role !== 'super') { statusMsg('This is not an OfBuzz admin account.'); return; }
+    sessionStorage.setItem(TOKEN, d.token); adminName = d.user.name || 'OfBuzz';
+    await openPanel();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('logout').onclick = async (ev) => { ev.preventDefault();
+  try { await api('logout', {}, TOKEN); } catch (e) {}
+  sessionStorage.removeItem(TOKEN); location.reload(); };
+async function openPanel() {
+  $('loginCard').classList.add('hidden'); $('panel').classList.remove('hidden');
+  $('logout').classList.remove('hidden');
+  $('greeting').textContent = greeting(adminName || 'OfBuzz');
+  $('greetingSub').textContent = 'OKS ecosystem control — jewellers, subscriptions and settings, all from here.';
+  $('presetBtns').innerHTML = PRESETS.map(k =>
+    '<button type="button" class="secondary small" data-preset="' + esc(k) + '">' + esc(k) + '</button>').join('');
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+    const f = $('addSettingForm'); f.elements.key.value = b.dataset.preset;
+    const cur = settings.find(s => s.key === b.dataset.preset);
+    const val = cur ? cur.value : cfgGet(b.dataset.preset);
+    if (String(val).length > 90) { f.elements.longValue.value = val; f.elements.value.value = ''; }
+    else { f.elements.value.value = val || ''; f.elements.longValue.value = ''; }
+    f.scrollIntoView({ behavior:'smooth' }); statusMsg('Setting loaded: ' + b.dataset.preset); });
+  await Promise.all([loadTenants(), loadSettings(), loadAudit()]);
+}
+$('refreshAll').onclick = async (ev) => { busy(ev.target, true, 'Refreshing…');
+  try { await loadPublicConfig(); await Promise.all([loadTenants(), loadSettings(), loadAudit()]);
+    statusMsg('Dashboard refreshed.', 'ok'); } catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
+async function masterExport(format, btn) { busy(btn, true, 'Exporting…');
+  try { const d = await api('superExport', { format }, TOKEN);
+    downloadExport(d, 'oks-master-export'); statusMsg('Master export downloaded (' + format + ').', 'ok'); }
+  catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); }
+$('masterExport').onclick = (ev) => masterExport('json', ev.target);
+$('masterExportCsv').onclick = (ev) => masterExport('csv', ev.target);
+
+function isActive(t) { return t.subscriptionStatus === 'active' && new Date(t.subscriptionExpiry) > new Date(); }
+function renderStats() {
+  const soon = tenants.filter(t => isActive(t) &&
+    (new Date(t.subscriptionExpiry) - Date.now()) < 30 * 864e5).length;
+  const cards = [['Total Jewellers', tenants.length],
+    ['Active Subscriptions', tenants.filter(isActive).length],
+    ['Pending Approvals', tenants.filter(t => t.subscriptionStatus === 'pending-approval').length],
+    ['Suspended', tenants.filter(t => t.status === 'suspended').length],
+    ['Expiring in 30 Days', soon],
+    ['Subscription Price', money(cfgPrice()) + '/year']];
+  $('statsGrid').innerHTML = cards.map(c =>
+    '<div class="card"><div class="muted">' + esc(c[0]) + '</div><div class="stat">' + esc(c[1]) + '</div></div>').join('');
+}
+function tenantActions(t) {
+  const shot = t.subscriptionScreenshot || t.screenshotUrl || t.subscriptionFile || '';
+  return '<select data-years-for="' + esc(t.id) + '" style="width:auto;display:inline-block">' +
+    [1,2,3,5,10].map(y => '<option value="' + y + '">' + y + ' year</option>').join('') + '</select> ' +
+    '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
+    '<button type="button" class="small danger" data-reject-sub="' + esc(t.id) + '">Reject</button>' +
+    '<button type="button" class="small secondary" data-reminder="' + esc(t.id) + '">Expiry Reminder</button>' +
+    (shot && String(shot).startsWith('file:') ? '<button type="button" class="small secondary" data-shot="' + esc(shot) + '">Screenshot</button>' : '') +
+    '<button type="button" class="small ' + (t.status === 'suspended' ? 'secondary' : 'danger') + '" data-suspend="' + esc(t.id) + '">' +
+    (t.status === 'suspended' ? 'Activate' : 'Suspend') + '</button>';
+}
+function tenantRow(t) {
+  return '<tr>' + td('Jeweller','<b>' + esc(t.name) + '</b><br>' + esc(t.ownerName || '') +
+      (t.city ? '<br>' + esc(t.city) + (t.state ? ', ' + esc(t.state) : '') : '')) +
+    td('Slug', esc(t.slug)) + td('Email', esc(t.email) + (t.phone ? '<br>' + esc(t.phone) : '')) +
+    td('Subscription', badge(t.subscriptionStatus) + ' ' + badge(t.status)) +
+    td('Expiry', esc(String(t.subscriptionExpiry || '-').slice(0,10))) +
+    td('UTR', esc(t.subscriptionUtr || '-')) +
+    td('Purity', purityLabel(t) || '-') +
+    td('Action', tenantActions(t)) + '</tr>';
+}
+function bindTenantButtons() {
+  document.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {
+    const t = tenants.find(x => x.id === b.dataset.approve);
+    const years = b.closest('tr').querySelector('[data-years-for]').value;
+    const r = await askModal('Approve this subscription?', (t ? t.name : '') + ' — ' + years + ' year(s) of portal access will go live.', { yes:'Approve ' + years + ' Year' });
+    if (!r.ok) return;
+    try { await api('superApproveSubscription', { tenantId: b.dataset.approve, years }, TOKEN);
+      statusMsg('Subscription approved.', 'ok'); loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-reject-sub]').forEach(b => b.onclick = async () => {
+    const t = tenants.find(x => x.id === b.dataset.rejectSub);
+    const r = await askModal('Reject this subscription?', (t ? t.name : '') + ' will receive a note.',
+      { yes:'Reject', danger:true, input:true, inputLabel:'Reject note (shown to the jeweller)' });
+    if (!r.ok) return;
+    try { await api('superRejectSubscription', { tenantId: b.dataset.rejectSub, note: r.value }, TOKEN);
+      statusMsg('Subscription rejected.', 'ok'); loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-reminder]').forEach(b => b.onclick = async () => {
+    try { const d = await api('superExpiryReminder', { tenantId: b.dataset.reminder }, TOKEN);
+      statusMsg((d && d.message) || 'Expiry reminder sent.', 'ok'); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-shot]').forEach(b => b.onclick = () => openStoredFile(b.dataset.shot, TOKEN));
+  document.querySelectorAll('[data-suspend]').forEach(b => b.onclick = async () => {
+    const t = tenants.find(x => x.id === b.dataset.suspend); if (!t) return;
+    const to = t.status === 'suspended' ? 'active' : 'suspended';
+    const r = await askModal(to === 'suspended' ? 'Suspend this jeweller?' : 'Activate this jeweller?',
+      t.name + ' · ' + t.slug, { yes: to === 'suspended' ? 'Suspend' : 'Activate', danger: to === 'suspended' });
+    if (!r.ok) return;
+    try { await api('superTenantStatus', { tenantId: t.id, status: to }, TOKEN);
+      statusMsg('Jeweller ' + to + '.', 'ok'); loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+}
+async function loadTenants() {
+  skeleton($('tenantList'), 3); skeleton($('pendingList'), 2);
+  const d = await api('superTenants', { pageSize:500, search: $('search').value }, TOKEN);
+  tenants = d.items || []; renderStats(); renderTenants(); renderPending();
+}
+function renderPending() {
+  const pending = tenants.filter(t => t.subscriptionStatus === 'pending-approval');
+  $('pendingList').innerHTML = pending.length
+    ? table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'], pending.map(tenantRow).join(''))
+    : emptyState('No pending subscriptions. All clear!');
+  bindTenantButtons();
+}
+function renderTenants() {
+  const q = $('search').value.toLowerCase(), f = $('statusFilter').value;
+  const list = tenants.filter(t => {
+    if (f === 'active' && !isActive(t)) return false;
+    if (f === 'pending-approval' && t.subscriptionStatus !== 'pending-approval') return false;
+    if (f === 'suspended' && t.status !== 'suspended') return false;
+    if (f === 'expired' && !(t.subscriptionExpiry && new Date(t.subscriptionExpiry) <= new Date())) return false;
+    return !q || JSON.stringify(t).toLowerCase().includes(q);
+  });
+  $('tenantList').innerHTML = table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'],
+    pageSlice(list, tPage, 10).map(tenantRow).join('')) + pagerHtml('tenants', tPage, list.length, 10);
+  bindPager('tenants', (p) => { tPage = p; renderTenants(); });
+  bindTenantButtons();
+}
+let searchDeb;
+$('search').oninput = () => { clearTimeout(searchDeb); searchDeb = setTimeout(() => { tPage = 1; loadTenants().catch(e => statusMsg(e.message, 'err')); }, 350); };
+$('statusFilter').onchange = () => { tPage = 1; renderTenants(); };
+
+async function loadSettings() {
+  skeleton($('settingsList'), 3);
+  try {
+    const d = await api('superSettings', { op:'list' }, TOKEN);
+    if (Array.isArray(d)) settings = d;
+    else if (d && Array.isArray(d.items)) settings = d.items;
+    else if (d && Array.isArray(d.settings)) settings = d.settings;
+    else if (d && typeof d === 'object') settings = Object.keys(d).map(k => ({ key:k, value:d[k] }));
+    else settings = [];
+  } catch (e) { settings = Object.keys(OKS_CFG).map(k => ({ key:k, value:OKS_CFG[k] }));
+    statusMsg('The live settings list could not be loaded — showing the current configuration.'); }
+  renderSettings();
+}
+function renderSettings() {
+  $('settingsList').innerHTML = table(['Key','Value','Action'],
+    pageSlice(settings, sPage, 15).map(s => '<tr>' + td('Key','<b>' + esc(s.key) + '</b>') +
+      td('Value', esc(String(s.value == null ? '' : s.value).slice(0, 220)) + (String(s.value || '').length > 220 ? '…' : '')) +
+      td('Action','<button type="button" class="small secondary" data-edit-setting="' + esc(s.key) + '">Edit</button>' +
+      '<button type="button" class="small danger" data-del-setting="' + esc(s.key) + '">Delete</button>') + '</tr>').join('')) +
+    pagerHtml('settings', sPage, settings.length, 15);
+  bindPager('settings', (p) => { sPage = p; renderSettings(); });
+  document.querySelectorAll('[data-edit-setting]').forEach(b => b.onclick = () => {
+    const s = settings.find(x => x.key === b.dataset.editSetting); const f = $('addSettingForm');
+    f.elements.key.value = s.key;
+    if (String(s.value).length > 90) { f.elements.longValue.value = s.value; f.elements.value.value = ''; }
+    else { f.elements.value.value = s.value; f.elements.longValue.value = ''; }
+    f.scrollIntoView({ behavior:'smooth' }); });
+  document.querySelectorAll('[data-del-setting]').forEach(b => b.onclick = async () => {
+    const r = await askModal('Delete this setting?', b.dataset.delSetting + ' — the default value will show on the website.', { yes:'Delete', danger:true });
+    if (!r.ok) return;
+    try { await api('superSettings', { op:'delete', key: b.dataset.delSetting }, TOKEN);
+      statusMsg('Setting deleted.', 'ok'); loadSettings(); loadPublicConfig(); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+}
+$('settingsRefresh').onclick = () => loadSettings().catch(e => statusMsg(e.message, 'err'));
+$('addSettingForm').onsubmit = async (ev) => { ev.preventDefault();
+  const f = formData(ev.target);
+  const value = f.longValue.trim() ? f.longValue : f.value;
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
+  try { await api('superSettings', { op:'save', key: f.key.trim(), value }, TOKEN);
+    statusMsg('Setting saved: ' + f.key.trim(), 'ok'); ev.target.reset();
+    await loadSettings(); await loadPublicConfig(); renderStats(); }
+  catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+
+async function loadAudit() {
+  const d = await api('superAudit', { pageSize:500 }, TOKEN);
+  audit = d.items || []; renderAudit();
+}
+function renderAudit() {
+  const q = $('auditSearch').value.toLowerCase();
+  const list = audit.filter(a => !q || JSON.stringify(a).toLowerCase().includes(q));
+  $('auditList').innerHTML = table(['Date','Actor','Action','Details'],
+    pageSlice(list, aPage, 15).map(a => '<tr>' + td('Date', esc(String(a.createdAt || '').slice(0,19).replace('T',' '))) +
+      td('Actor', esc(a.actor)) + td('Action', esc(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
+    pagerHtml('saudit', aPage, list.length, 15);
+  bindPager('saudit', (p) => { aPage = p; renderAudit(); });
+}
+$('auditSearch').oninput = () => { aPage = 1; renderAudit(); };
+if (sessionStorage.getItem(TOKEN)) openPanel().catch(() => sessionStorage.removeItem(TOKEN));
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadSettings(), loadAudit()]); };
+</script></body></html>
