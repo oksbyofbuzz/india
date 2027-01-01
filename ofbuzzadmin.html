@@ -18,8 +18,7 @@
 <form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
 <label>Password</label><input name="password" type="password" required autocomplete="current-password">
 <p><button type="submit">Login</button></p></form>
-<p class="muted">Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
-Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
+<div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></section>
 
 <section id="panel" class="hidden">
 <div class="card"><p class="greeting" id="greeting"></p><p class="greeting-sub" id="greetingSub"></p>
@@ -28,6 +27,7 @@ Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
 <button type="button" class="secondary" id="masterExportCsv">Master Export (CSV)</button></p></div>
 
 <div class="grid" id="statsGrid" style="margin-top:16px"></div>
+<div class="card" id="storageCard" style="margin-top:16px"><h3>Drive Storage</h3><div id="storageBody">Loading storage…</div></div>
 
 <div class="card" style="margin-top:16px"><h3>Pending Subscriptions — Approval Queue</h3>
 <div id="pendingList"></div></div>
@@ -37,7 +37,9 @@ Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
 <div><label>Status Filter</label><select id="statusFilter"><option value="">All</option>
 <option value="active">Active subscription</option><option value="pending-approval">Pending approval</option>
 <option value="suspended">Suspended</option><option value="expired">Expired</option></select></div></div>
-<div id="tenantList" style="margin-top:12px"></div></div>
+<div id="tenantList" style="margin-top:12px"></div>
+<h3 style="margin-top:22px">Customer Portal Links</h3>
+<div class="grid" id="portalCards"></div></div>
 
 <div class="card" style="margin-top:16px"><h3>Settings Manager — Sheet-Driven Content</h3>
 <p class="muted">Whatever you change here appears on the website — pricing, UPI, hero, features, FAQ, announcement, footer and theme. No code changes needed.</p>
@@ -62,7 +64,8 @@ Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
 const TOKEN = 'oks_super_token';
 let tenants = [], settings = [], audit = [], tPage = 1, aPage = 1, sPage = 1, adminName = '';
 const PRESETS = ['brandName','tagline','logoUrl','heroTitle','heroSubtitle','announcement','featuresJson',
-  'subscriptionPrice','ofbuzzUpiId','payeeName','pricingNote','supportEmail','demoPhone','footerText','themeColor','faqJson'];
+  'pricePerGroupMonthly','pricePerGroupYearly','publicBaseUrl','ofbuzzUpiId','payeeName','pricingNote',
+  'supportEmail','demoPhone','footerText','themeColor','faqJson'];
 $('loginGreeting').textContent = greeting('');
 loadPublicConfig();
 $('loginForm').onsubmit = async (ev) => { ev.preventDefault();
@@ -89,7 +92,7 @@ async function openPanel() {
     if (String(val).length > 90) { f.elements.longValue.value = val; f.elements.value.value = ''; }
     else { f.elements.value.value = val || ''; f.elements.longValue.value = ''; }
     f.scrollIntoView({ behavior:'smooth' }); statusMsg('Setting loaded: ' + b.dataset.preset); });
-  await Promise.all([loadTenants(), loadSettings(), loadAudit()]);
+  await Promise.all([loadTenants(), loadSettings(), loadAudit(), loadStorage()]);
 }
 $('refreshAll').onclick = async (ev) => { busy(ev.target, true, 'Refreshing…');
   try { await loadPublicConfig(); await Promise.all([loadTenants(), loadSettings(), loadAudit()]);
@@ -107,51 +110,112 @@ function renderStats() {
     (new Date(t.subscriptionExpiry) - Date.now()) < 30 * 864e5).length;
   const cards = [['Total Jewellers', tenants.length],
     ['Active Subscriptions', tenants.filter(isActive).length],
-    ['Pending Approvals', tenants.filter(t => t.subscriptionStatus === 'pending-approval').length],
+    ['Pending Approvals', tenants.filter(isPending).length],
     ['Suspended', tenants.filter(t => t.status === 'suspended').length],
     ['Expiring in 30 Days', soon],
-    ['Subscription Price', money(cfgPrice()) + '/year']];
+    ['Price per Group (Yearly)', cfgPricePerGroup('yearly') == null ? 'Loading…' : money(cfgPricePerGroup('yearly'))],
+    ['Price per Group (Monthly)', cfgPricePerGroup('monthly') == null ? 'Loading…' : money(cfgPricePerGroup('monthly'))]];
   $('statsGrid').innerHTML = cards.map(c =>
     '<div class="card"><div class="muted">' + esc(c[0]) + '</div><div class="stat">' + esc(c[1]) + '</div></div>').join('');
 }
+function isPending(t) { return !!t.pendingUtr || t.subscriptionStatus === 'pending' || t.subscriptionStatus === 'pending-approval'; }
 function tenantActions(t) {
-  const shot = t.subscriptionScreenshot || t.screenshotUrl || t.subscriptionFile || '';
-  return '<select data-years-for="' + esc(t.id) + '" style="width:auto;display:inline-block">' +
-    [1,2,3,5,10].map(y => '<option value="' + y + '">' + y + ' year</option>').join('') + '</select> ' +
-    '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
-    '<button type="button" class="small danger" data-reject-sub="' + esc(t.id) + '">Reject</button>' +
-    '<button type="button" class="small secondary" data-reminder="' + esc(t.id) + '">Expiry Reminder</button>' +
-    (shot && String(shot).startsWith('file:') ? '<button type="button" class="small secondary" data-shot="' + esc(shot) + '">Screenshot</button>' : '') +
-    '<button type="button" class="small ' + (t.status === 'suspended' ? 'secondary' : 'danger') + '" data-suspend="' + esc(t.id) + '">' +
-    (t.status === 'suspended' ? 'Activate' : 'Suspend') + '</button>';
+  const shot = t.pendingScreenshot || t.subscriptionScreenshot || '';
+  const shotBtn = shot && String(shot).startsWith('file:')
+    ? '<button type="button" class="small secondary" data-shot="' + esc(shot) + '">Screenshot</button>' : '';
+  const suspendBtn = '<button type="button" class="small ' + (t.status === 'suspended' ? 'secondary' : 'danger') +
+    '" data-suspend="' + esc(t.id) + '">' + (t.status === 'suspended' ? 'Activate' : 'Suspend') + '</button>';
+  const editBtn = '<button type="button" class="small secondary" data-edit-sub="' + esc(t.id) + '">Edit Limit / Expiry</button>';
+  if (isPending(t)) {
+    return '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
+      '<button type="button" class="small danger" data-reject-sub="' + esc(t.id) + '">Reject</button>' +
+      shotBtn + editBtn + suspendBtn;
+  }
+  if (isActive(t)) {
+    return '<select data-renew-period="' + esc(t.id) + '" style="width:auto;display:inline-block;min-height:44px">' +
+      '<option value="yearly">Renew 1 year</option><option value="monthly">Renew 1 month</option></select> ' +
+      '<button type="button" class="small" data-renew="' + esc(t.id) + '">Renew</button>' +
+      '<button type="button" class="small secondary" data-reminder="' + esc(t.id) + '">Expiry Reminder</button>' +
+      shotBtn + editBtn + suspendBtn;
+  }
+  return '<button type="button" class="small secondary" data-reminder="' + esc(t.id) + '">Expiry Reminder</button>' +
+    shotBtn + editBtn + suspendBtn;
 }
 function tenantRow(t) {
+  const plan = isPending(t)
+    ? '<br><b>Waiting:</b> ' + esc(t.pendingPeriod || 'yearly') + ', ' + esc(t.pendingGroups || '-') +
+      ' group(s), ' + money(t.pendingAmount)
+    : (t.subscriptionPeriod ? '<br>' + esc(t.subscriptionPeriod) + ', ' +
+      (Number(t.groupLimit) > 0 ? esc(t.groupLimit) + ' group(s)' : 'unlimited groups') : '');
   return '<tr>' + td('Jeweller','<b>' + esc(t.name) + '</b><br>' + esc(t.ownerName || '') +
       (t.city ? '<br>' + esc(t.city) + (t.state ? ', ' + esc(t.state) : '') : '')) +
     td('Slug', esc(t.slug)) + td('Email', esc(t.email) + (t.phone ? '<br>' + esc(t.phone) : '')) +
-    td('Subscription', badge(t.subscriptionStatus) + ' ' + badge(t.status)) +
+    td('Subscription', badge(isActive(t) ? 'active' : isPending(t) ? 'pending approval' : t.subscriptionStatus) +
+      (t.status === 'suspended' ? ' ' + badge('suspended') : '') + plan) +
     td('Expiry', esc(String(t.subscriptionExpiry || '-').slice(0,10))) +
-    td('UTR', esc(t.subscriptionUtr || '-')) +
+    td('UTR', esc(t.pendingUtr || t.subscriptionUtr || '-')) +
     td('Purity', purityLabel(t) || '-') +
     td('Action', tenantActions(t)) + '</tr>';
 }
 function bindTenantButtons() {
   document.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {
-    const t = tenants.find(x => x.id === b.dataset.approve);
-    const years = b.closest('tr').querySelector('[data-years-for]').value;
-    const r = await askModal('Approve this subscription?', (t ? t.name : '') + ' — ' + years + ' year(s) of portal access will go live.', { yes:'Approve ' + years + ' Year' });
+    if (b.disabled) return;
+    const t = tenants.find(x => x.id === b.dataset.approve); if (!t) return;
+    const r = await askModal('Approve this subscription?',
+      t.name + ' — ' + (t.pendingPeriod || 'yearly') + ' plan, ' + (t.pendingGroups || '-') +
+      ' group(s), ' + money(t.pendingAmount) + '. The portal will go live or renew from the current expiry.',
+      { yes:'Approve' });
     if (!r.ok) return;
-    try { await api('superApproveSubscription', { tenantId: b.dataset.approve, years }, TOKEN);
-      statusMsg('Subscription approved.', 'ok'); loadTenants(); loadAudit(); }
+    b.disabled = true; busy(b, true, 'Approving…');
+    try { const d = await api('superApproveSubscription', { tenantId: t.id }, TOKEN);
+      statusMsg('Subscription approved. Active till ' + String(d.expiry).slice(0,10) + '.', 'ok');
+      await loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); b.disabled = false; busy(b, false); } });
+  document.querySelectorAll('[data-renew]').forEach(b => b.onclick = async () => {
+    if (b.disabled) return;
+    const t = tenants.find(x => x.id === b.dataset.renew); if (!t) return;
+    const sel = b.closest('tr').querySelector('[data-renew-period]');
+    const period = sel ? sel.value : 'yearly';
+    const r = await askModal('Renew this subscription?',
+      t.name + ' will get ' + (period === 'monthly' ? '1 more month' : '1 more year') +
+      ' from the current expiry (' + String(t.subscriptionExpiry || '').slice(0,10) + '). ' +
+      'Use this only when you have received the renewal payment.',
+      { yes: period === 'monthly' ? 'Renew 1 Month' : 'Renew 1 Year' });
+    if (!r.ok) return;
+    b.disabled = true; busy(b, true, 'Renewing…');
+    try { const d = await api('superApproveSubscription',
+        { tenantId: t.id, mode:'renew', period, years:1, groups: Number(t.subscriptionGroups) || 0 }, TOKEN);
+      statusMsg('Renewed. Active till ' + String(d.expiry).slice(0,10) + '.', 'ok');
+      await loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); b.disabled = false; busy(b, false); } });
+  document.querySelectorAll('[data-edit-sub]').forEach(b => b.onclick = async () => {
+    const t = tenants.find(x => x.id === b.dataset.editSub); if (!t) return;
+    const r1 = await askModal('Edit group limit — ' + t.name,
+      'Current limit: ' + (Number(t.groupLimit) > 0 ? t.groupLimit + ' group(s)' : 'unlimited') +
+      '. Type the new limit. Type 0 for unlimited.',
+      { yes:'Next', input:true, inputLabel:'Group limit (0 = unlimited)',
+        inputValue: String(Number(t.groupLimit) || 0) });
+    if (!r1.ok) return;
+    const r2 = await askModal('Edit expiry — ' + t.name,
+      'Current expiry: ' + String(t.subscriptionExpiry || 'not set').slice(0,10) +
+      '. Type the new expiry date as YYYY-MM-DD, or leave it as it is.',
+      { yes:'Save Changes', input:true, inputLabel:'Expiry date (YYYY-MM-DD)',
+        inputValue: String(t.subscriptionExpiry || '').slice(0,10) });
+    if (!r2.ok) return;
+    try { await api('superTenantSubscriptionEdit',
+        { tenantId: t.id, groupLimit: r1.value, expiry: r2.value }, TOKEN);
+      statusMsg('Subscription updated for ' + t.name + '.', 'ok'); await loadTenants(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); } });
   document.querySelectorAll('[data-reject-sub]').forEach(b => b.onclick = async () => {
+    if (b.disabled) return;
     const t = tenants.find(x => x.id === b.dataset.rejectSub);
     const r = await askModal('Reject this subscription?', (t ? t.name : '') + ' will receive a note.',
       { yes:'Reject', danger:true, input:true, inputLabel:'Reject note (shown to the jeweller)' });
     if (!r.ok) return;
+    b.disabled = true;
     try { await api('superRejectSubscription', { tenantId: b.dataset.rejectSub, note: r.value }, TOKEN);
-      statusMsg('Subscription rejected.', 'ok'); loadTenants(); loadAudit(); }
-    catch (e) { statusMsg(e.message, 'err'); } });
+      statusMsg('Subscription rejected.', 'ok'); await loadTenants(); loadAudit(); }
+    catch (e) { statusMsg(e.message, 'err'); b.disabled = false; } });
   document.querySelectorAll('[data-reminder]').forEach(b => b.onclick = async () => {
     try { const d = await api('superExpiryReminder', { tenantId: b.dataset.reminder }, TOKEN);
       statusMsg((d && d.message) || 'Expiry reminder sent.', 'ok'); }
@@ -164,8 +228,33 @@ function bindTenantButtons() {
       t.name + ' · ' + t.slug, { yes: to === 'suspended' ? 'Suspend' : 'Activate', danger: to === 'suspended' });
     if (!r.ok) return;
     try { await api('superTenantStatus', { tenantId: t.id, status: to }, TOKEN);
-      statusMsg('Jeweller ' + to + '.', 'ok'); loadTenants(); loadAudit(); }
+      statusMsg('Jeweller ' + to + '.', 'ok'); await loadTenants(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); } });
+}
+function fmtBytes(n) {
+  if (n == null || !isFinite(n)) return 'Not available';
+  const u = ['B','KB','MB','GB','TB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (Math.round(n * 100) / 100) + ' ' + u[i];
+}
+async function loadStorage() {
+  try {
+    const d = await api('superStorage', {}, TOKEN);
+    if (d.used == null || !d.limit) {
+      $('storageBody').innerHTML = '<p class="muted">Storage details are not available right now. ' +
+        'Screenshots and documents are saved in your Google Drive.</p>'; return;
+    }
+    const pct = d.percent == null ? Math.min(100, d.used / d.limit * 100) : d.percent;
+    $('storageBody').innerHTML =
+      '<div class="calc-line"><span>' + fmtBytes(d.used) + ' used of ' + fmtBytes(d.limit) + '</span><b>' +
+      (Math.round(pct * 10) / 10) + '%</b></div>' +
+      '<div class="storage-bar"><div style="width:' + pct + '%"></div></div>' +
+      '<p class="muted">Member screenshots, documents, logos and backups are saved in your Drive. ' +
+      (pct >= 85 ? 'Storage is almost full — please upgrade your Google storage soon.'
+                 : 'You have enough space for now.') + '</p>';
+  } catch (e) {
+    $('storageBody').innerHTML = '<p class="muted">Storage details could not be loaded. ' + esc(e.message) + '</p>';
+  }
 }
 async function loadTenants() {
   skeleton($('tenantList'), 3); skeleton($('pendingList'), 2);
@@ -173,7 +262,7 @@ async function loadTenants() {
   tenants = d.items || []; renderStats(); renderTenants(); renderPending();
 }
 function renderPending() {
-  const pending = tenants.filter(t => t.subscriptionStatus === 'pending-approval');
+  const pending = tenants.filter(isPending);
   $('pendingList').innerHTML = pending.length
     ? table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'], pending.map(tenantRow).join(''))
     : emptyState('No pending subscriptions. All clear!');
@@ -183,7 +272,7 @@ function renderTenants() {
   const q = $('search').value.toLowerCase(), f = $('statusFilter').value;
   const list = tenants.filter(t => {
     if (f === 'active' && !isActive(t)) return false;
-    if (f === 'pending-approval' && t.subscriptionStatus !== 'pending-approval') return false;
+    if (f === 'pending-approval' && !isPending(t)) return false;
     if (f === 'suspended' && t.status !== 'suspended') return false;
     if (f === 'expired' && !(t.subscriptionExpiry && new Date(t.subscriptionExpiry) <= new Date())) return false;
     return !q || JSON.stringify(t).toLowerCase().includes(q);
@@ -191,6 +280,8 @@ function renderTenants() {
   $('tenantList').innerHTML = table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'],
     pageSlice(list, tPage, 10).map(tenantRow).join('')) + pagerHtml('tenants', tPage, list.length, 10);
   bindPager('tenants', (p) => { tPage = p; renderTenants(); });
+  $('portalCards').innerHTML = pageSlice(list, tPage, 10).map(portalCardHtml).join('') ||
+    emptyState('No jewellers yet.');
   bindTenantButtons();
 }
 let searchDeb;
@@ -256,5 +347,5 @@ function renderAudit() {
 }
 $('auditSearch').oninput = () => { aPage = 1; renderAudit(); };
 if (sessionStorage.getItem(TOKEN)) openPanel().catch(() => sessionStorage.removeItem(TOKEN));
-window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadSettings(), loadAudit()]); };
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadSettings(), loadAudit(), loadStorage()]); };
 </script></body></html>
