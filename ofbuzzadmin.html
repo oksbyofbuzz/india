@@ -27,10 +27,28 @@
 <button type="button" class="secondary" id="masterExportCsv">Master Export (CSV)</button></p></div>
 
 <div class="grid" id="statsGrid" style="margin-top:16px"></div>
-<div class="card" id="storageCard" style="margin-top:16px"><h3>Drive Storage</h3><div id="storageBody">Loading storage…</div></div>
+<div class="card" id="storageCard" style="margin-top:16px"><h3>Drive Storage</h3><div id="storageBody"><span class="price-loading">Loading storage…</span></div></div>
 
 <div class="card" style="margin-top:16px"><h3>Pending Subscriptions — Approval Queue</h3>
 <div id="pendingList"></div></div>
+
+<div class="card" style="margin-top:16px"><h3>Coupon Codes — Subscription Discount</h3>
+<p class="muted">Create a coupon with a discount percent on your set per-group price. The moment a jeweller applies it, the discount is claimed and reserved in their name. One jeweller can use one coupon only once. A claim with no payment submission is released automatically after 48 hours.</p>
+<form id="couponForm"><input type="hidden" name="id"><div class="row">
+<div><label>Coupon Code *</label><input name="code" maxlength="40" placeholder="e.g. LAUNCH50" autocapitalize="characters" required></div>
+<div><label>Discount Percent % *</label><input name="discountPercent" type="number" min="1" max="100" step="any" placeholder="e.g. 50" required></div>
+<div><label>Expiry Date (optional)</label><input name="expiryDate" type="date"></div>
+<div><label>Maximum Uses (0 = unlimited)</label><input name="maxUses" type="number" min="0" step="1" value="0"></div>
+<div><label>Works On</label><select name="period">
+<option value="both">Monthly and Yearly</option><option value="monthly">Monthly only</option>
+<option value="yearly">Yearly only</option></select></div>
+<div><label>Status</label><select name="active">
+<option value="yes">Active</option><option value="no">Inactive</option></select></div>
+</div>
+<p><button type="submit">Save Coupon</button>
+<button type="button" class="secondary" id="couponClear">Clear Form</button>
+<button type="button" class="secondary" id="couponRefresh">Refresh Coupons</button></p></form>
+<div id="couponList" style="margin-top:12px"></div></div>
 
 <div class="card" style="margin-top:16px"><h3>Jewellers</h3>
 <div class="row"><div><label>Search</label><input id="search" placeholder="Business / owner / email / slug / city"></div>
@@ -58,11 +76,11 @@
 <div id="auditList" style="margin-top:12px"></div></div>
 </section>
 </main>
-<footer><span data-cfg="footerText"></span></footer>
+<footer><span data-cfg="footerText">OKS — Ofbuzz Kitty System by OfBuzz Technology. Made for Indian jewellers.</span></footer>
 <script src="oks.js"></script>
 <script>
 const TOKEN = 'oks_super_token';
-let tenants = [], settings = [], audit = [], tPage = 1, aPage = 1, sPage = 1, adminName = '';
+let tenants = [], settings = [], audit = [], coupons = [], tPage = 1, aPage = 1, sPage = 1, adminName = '';
 const PRESETS = ['brandName','tagline','logoUrl','heroTitle','heroSubtitle','announcement','featuresJson',
   'pricePerGroupMonthly','pricePerGroupYearly','publicBaseUrl','ofbuzzUpiId','payeeName','pricingNote',
   'supportEmail','demoPhone','footerText','themeColor','faqJson'];
@@ -83,8 +101,15 @@ async function openPanel() {
   $('logout').classList.remove('hidden');
   $('greeting').textContent = greeting(adminName || 'OfBuzz');
   $('greetingSub').textContent = 'OKS ecosystem control — jewellers, subscriptions and settings, all from here.';
+  const PRESET_LABELS = { brandName:'Brand Name', tagline:'Tagline', logoUrl:'Logo URL', heroTitle:'Hero Title',
+    heroSubtitle:'Hero Subtitle', announcement:'Announcement Bar', featuresJson:'Features',
+    pricePerGroupMonthly:'Monthly Price / Group', pricePerGroupYearly:'Yearly Price / Group',
+    publicBaseUrl:'Portal Base URL', ofbuzzUpiId:'OfBuzz UPI ID', payeeName:'Payee Name',
+    pricingNote:'Pricing Note', supportEmail:'Support Email', demoPhone:'Demo Phone',
+    footerText:'Footer Text', themeColor:'Theme Colour', faqJson:'FAQ' };
   $('presetBtns').innerHTML = PRESETS.map(k =>
-    '<button type="button" class="secondary small" data-preset="' + esc(k) + '">' + esc(k) + '</button>').join('');
+    '<button type="button" class="secondary small" data-preset="' + esc(k) + '" title="' + esc(k) + '">' +
+    esc(PRESET_LABELS[k] || k) + '</button>').join('');
   document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
     const f = $('addSettingForm'); f.elements.key.value = b.dataset.preset;
     const cur = settings.find(s => s.key === b.dataset.preset);
@@ -92,10 +117,10 @@ async function openPanel() {
     if (String(val).length > 90) { f.elements.longValue.value = val; f.elements.value.value = ''; }
     else { f.elements.value.value = val || ''; f.elements.longValue.value = ''; }
     f.scrollIntoView({ behavior:'smooth' }); statusMsg('Setting loaded: ' + b.dataset.preset); });
-  await Promise.all([loadTenants(), loadSettings(), loadAudit(), loadStorage()]);
+  await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit(), loadStorage()]);
 }
 $('refreshAll').onclick = async (ev) => { busy(ev.target, true, 'Refreshing…');
-  try { await loadPublicConfig(); await Promise.all([loadTenants(), loadSettings(), loadAudit()]);
+  try { await loadPublicConfig(); await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit()]);
     statusMsg('Dashboard refreshed.', 'ok'); } catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 async function masterExport(format, btn) { busy(btn, true, 'Exporting…');
   try { const d = await api('superExport', { format }, TOKEN);
@@ -141,21 +166,25 @@ function tenantActions(t) {
   return '<button type="button" class="small secondary" data-reminder="' + esc(t.id) + '">Expiry Reminder</button>' +
     shotBtn + editBtn + suspendBtn;
 }
-function tenantRow(t) {
+function tenantRow(t, inQueue) {
   const plan = isPending(t)
-    ? '<br><b>Waiting:</b> ' + esc(t.pendingPeriod || 'yearly') + ', ' + esc(t.pendingGroups || '-') +
-      ' group(s), ' + money(t.pendingAmount)
-    : (t.subscriptionPeriod ? '<br>' + esc(t.subscriptionPeriod) + ', ' +
+    ? '<br><b>Waiting:</b> ' + humanize(t.pendingPeriod || 'yearly') + ', ' + esc(t.pendingGroups || '-') +
+      ' group(s), ' + money(t.pendingAmount) +
+      (t.pendingCouponCode ? '<br><b>Coupon:</b> ' + esc(t.pendingCouponCode) + ' (' +
+        esc(t.pendingCouponPercent) + '% off) · Original ' + money(t.pendingOriginalAmount) +
+        ' · Discount -' + money(t.pendingDiscountAmount) + ' · Payable ' + money(t.pendingAmount) : '')
+    : (t.subscriptionPeriod ? '<br>' + humanize(t.subscriptionPeriod) + ', ' +
       (Number(t.groupLimit) > 0 ? esc(t.groupLimit) + ' group(s)' : 'unlimited groups') : '');
   return '<tr>' + td('Jeweller','<b>' + esc(t.name) + '</b><br>' + esc(t.ownerName || '') +
       (t.city ? '<br>' + esc(t.city) + (t.state ? ', ' + esc(t.state) : '') : '')) +
     td('Slug', esc(t.slug)) + td('Email', esc(t.email) + (t.phone ? '<br>' + esc(t.phone) : '')) +
     td('Subscription', badge(isActive(t) ? 'active' : isPending(t) ? 'pending approval' : t.subscriptionStatus) +
       (t.status === 'suspended' ? ' ' + badge('suspended') : '') + plan) +
-    td('Expiry', esc(String(t.subscriptionExpiry || '-').slice(0,10))) +
-    td('UTR', esc(t.pendingUtr || t.subscriptionUtr || '-')) +
+    td('Expiry', t.subscriptionExpiry ? fmtDate(t.subscriptionExpiry) : '-') +
+    td('UTR', Number(t.pendingCouponPercent) === 100 && t.pendingCouponCode
+      ? 'No payment — 100% coupon' : esc(t.pendingUtr || t.subscriptionUtr || '-')) +
     td('Purity', purityLabel(t) || '-') +
-    td('Action', tenantActions(t)) + '</tr>';
+    td('Action', inQueue === false && isPending(t) ? '<span class="muted">See approval queue above</span>' : tenantActions(t)) + '</tr>';
 }
 function bindTenantButtons() {
   document.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {
@@ -163,13 +192,17 @@ function bindTenantButtons() {
     const t = tenants.find(x => x.id === b.dataset.approve); if (!t) return;
     const r = await askModal('Approve this subscription?',
       t.name + ' — ' + (t.pendingPeriod || 'yearly') + ' plan, ' + (t.pendingGroups || '-') +
-      ' group(s), ' + money(t.pendingAmount) + '. The portal will go live or renew from the current expiry.',
+      ' group(s), payable ' + money(t.pendingAmount) +
+      (t.pendingCouponCode ? ' with coupon ' + t.pendingCouponCode + ' (' + t.pendingCouponPercent +
+        '% off, original ' + money(t.pendingOriginalAmount) + ', discount ' +
+        money(t.pendingDiscountAmount) + ')' : '') +
+      '. The portal will go live or renew from the current expiry.',
       { yes:'Approve' });
     if (!r.ok) return;
     b.disabled = true; busy(b, true, 'Approving…');
     try { const d = await api('superApproveSubscription', { tenantId: t.id }, TOKEN);
       statusMsg('Subscription approved. Active till ' + String(d.expiry).slice(0,10) + '.', 'ok');
-      await loadTenants(); loadAudit(); }
+      await loadTenants(); loadCoupons(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); b.disabled = false; busy(b, false); } });
   document.querySelectorAll('[data-renew]').forEach(b => b.onclick = async () => {
     if (b.disabled) return;
@@ -186,7 +219,7 @@ function bindTenantButtons() {
     try { const d = await api('superApproveSubscription',
         { tenantId: t.id, mode:'renew', period, years:1, groups: Number(t.subscriptionGroups) || 0 }, TOKEN);
       statusMsg('Renewed. Active till ' + String(d.expiry).slice(0,10) + '.', 'ok');
-      await loadTenants(); loadAudit(); }
+      await loadTenants(); loadCoupons(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); b.disabled = false; busy(b, false); } });
   document.querySelectorAll('[data-edit-sub]').forEach(b => b.onclick = async () => {
     const t = tenants.find(x => x.id === b.dataset.editSub); if (!t) return;
@@ -204,7 +237,7 @@ function bindTenantButtons() {
     if (!r2.ok) return;
     try { await api('superTenantSubscriptionEdit',
         { tenantId: t.id, groupLimit: r1.value, expiry: r2.value }, TOKEN);
-      statusMsg('Subscription updated for ' + t.name + '.', 'ok'); await loadTenants(); loadAudit(); }
+      statusMsg('Subscription updated for ' + t.name + '.', 'ok'); await loadTenants(); loadCoupons(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); } });
   document.querySelectorAll('[data-reject-sub]').forEach(b => b.onclick = async () => {
     if (b.disabled) return;
@@ -214,7 +247,7 @@ function bindTenantButtons() {
     if (!r.ok) return;
     b.disabled = true;
     try { await api('superRejectSubscription', { tenantId: b.dataset.rejectSub, note: r.value }, TOKEN);
-      statusMsg('Subscription rejected.', 'ok'); await loadTenants(); loadAudit(); }
+      statusMsg('Subscription rejected.', 'ok'); await loadTenants(); loadCoupons(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); b.disabled = false; } });
   document.querySelectorAll('[data-reminder]').forEach(b => b.onclick = async () => {
     try { const d = await api('superExpiryReminder', { tenantId: b.dataset.reminder }, TOKEN);
@@ -228,7 +261,7 @@ function bindTenantButtons() {
       t.name + ' · ' + t.slug, { yes: to === 'suspended' ? 'Suspend' : 'Activate', danger: to === 'suspended' });
     if (!r.ok) return;
     try { await api('superTenantStatus', { tenantId: t.id, status: to }, TOKEN);
-      statusMsg('Jeweller ' + to + '.', 'ok'); await loadTenants(); loadAudit(); }
+      statusMsg('Jeweller ' + to + '.', 'ok'); await loadTenants(); loadCoupons(); loadAudit(); }
     catch (e) { statusMsg(e.message, 'err'); } });
 }
 function fmtBytes(n) {
@@ -264,7 +297,7 @@ async function loadTenants() {
 function renderPending() {
   const pending = tenants.filter(isPending);
   $('pendingList').innerHTML = pending.length
-    ? table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'], pending.map(tenantRow).join(''))
+    ? table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'], pending.map(t => tenantRow(t, true)).join(''))
     : emptyState('No pending subscriptions. All clear!');
   bindTenantButtons();
 }
@@ -278,7 +311,7 @@ function renderTenants() {
     return !q || JSON.stringify(t).toLowerCase().includes(q);
   });
   $('tenantList').innerHTML = table(['Jeweller','Slug','Email','Subscription','Expiry','UTR','Purity','Action'],
-    pageSlice(list, tPage, 10).map(tenantRow).join('')) + pagerHtml('tenants', tPage, list.length, 10);
+    pageSlice(list, tPage, 10).map(t => tenantRow(t, false)).join('')) + pagerHtml('tenants', tPage, list.length, 10);
   bindPager('tenants', (p) => { tPage = p; renderTenants(); });
   $('portalCards').innerHTML = pageSlice(list, tPage, 10).map(portalCardHtml).join('') ||
     emptyState('No jewellers yet.');
@@ -287,6 +320,81 @@ function renderTenants() {
 let searchDeb;
 $('search').oninput = () => { clearTimeout(searchDeb); searchDeb = setTimeout(() => { tPage = 1; loadTenants().catch(e => statusMsg(e.message, 'err')); }, 350); };
 $('statusFilter').onchange = () => { tPage = 1; renderTenants(); };
+
+
+function couponPeriodLabel(v) {
+  return v === 'monthly' ? 'Monthly only' : v === 'yearly' ? 'Yearly only' : 'Monthly and Yearly';
+}
+async function loadCoupons() {
+  skeleton($('couponList'), 2);
+  const d = await api('superCoupons', {}, TOKEN);
+  coupons = d.coupons || [];
+  renderCoupons();
+}
+function renderCoupons() {
+  if (!coupons.length) {
+    $('couponList').innerHTML = emptyState('No coupon codes yet. Create your first coupon above.');
+    return;
+  }
+  $('couponList').innerHTML = table(
+    ['Coupon Code','Discount','Works On','Expiry','Used / Maximum','Status','Action'],
+    coupons.map(c => '<tr>' +
+      td('Coupon Code', '<b>' + esc(c.code) + '</b>') +
+      td('Discount', esc(c.discountPercent) + '% off') +
+      td('Works On', esc(couponPeriodLabel(c.period))) +
+      td('Expiry', c.expiryDate ? fmtDate(c.expiryDate) : 'No expiry') +
+      td('Used / Maximum', esc(c.usedCount) + ' / ' + (Number(c.maxUses) > 0 ? esc(c.maxUses) : 'Unlimited') +
+        (Number(c.claimedCount) > 0 ? '<br><span class="muted">' + esc(c.claimedCount) + ' claimed, waiting for payment</span>' : '')) +
+      td('Status', badge(c.expired ? 'expired' : c.active ? 'active' : 'inactive')) +
+      td('Action', '<button type="button" class="small secondary" data-edit-coupon="' + esc(c.id) + '">Edit Coupon</button>' +
+        '<button type="button" class="small ' + (c.active ? 'danger' : 'secondary') +
+        '" data-toggle-coupon="' + esc(c.id) + '">' +
+        (c.active ? 'Deactivate Coupon' : 'Activate Coupon') + '</button>') +
+      '</tr>').join(''));
+  document.querySelectorAll('[data-edit-coupon]').forEach(b => b.onclick = () => {
+    const c = coupons.find(x => x.id === b.dataset.editCoupon); if (!c) return;
+    const f = $('couponForm');
+    f.elements.id.value = c.id; f.elements.code.value = c.code;
+    f.elements.discountPercent.value = c.discountPercent;
+    f.elements.expiryDate.value = String(c.expiryDate || '').slice(0, 10);
+    f.elements.maxUses.value = c.maxUses || 0;
+    f.elements.period.value = c.period || 'both';
+    f.elements.active.value = c.active ? 'yes' : 'no';
+    f.scrollIntoView({ behavior:'smooth' });
+    statusMsg('Editing coupon ' + c.code + '. Change the details and tap Save Coupon.');
+  });
+  document.querySelectorAll('[data-toggle-coupon]').forEach(b => b.onclick = async () => {
+    const c = coupons.find(x => x.id === b.dataset.toggleCoupon); if (!c) return;
+    const toActive = !c.active;
+    const r = await askModal(toActive ? 'Activate this coupon?' : 'Deactivate this coupon?',
+      c.code + ' — ' + c.discountPercent + '% off. ' +
+      (toActive ? 'Jewellers will be able to claim it again.'
+                : 'New claims will stop. Claims already locked stay valid until they expire or are submitted.'),
+      { yes: toActive ? 'Activate Coupon' : 'Deactivate Coupon', danger: !toActive });
+    if (!r.ok) return;
+    try {
+      const d = await api('superCouponStatus', { id: c.id, active: toActive }, TOKEN);
+      coupons = d.coupons || coupons; renderCoupons();
+      statusMsg('Coupon ' + c.code + (toActive ? ' activated.' : ' deactivated.'), 'ok');
+      loadAudit();
+    } catch (e) { statusMsg(e.message, 'err'); }
+  });
+}
+$('couponForm').onsubmit = async (ev) => { ev.preventDefault();
+  const f = formData(ev.target);
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
+  try {
+    const d = await api('superSaveCoupon', { id: f.id || '', code: f.code,
+      discountPercent: Number(f.discountPercent), expiryDate: f.expiryDate || '',
+      maxUses: Number(f.maxUses) || 0, period: f.period, active: f.active }, TOKEN);
+    coupons = d.coupons || coupons; renderCoupons();
+    ev.target.reset(); ev.target.elements.id.value = ''; ev.target.elements.maxUses.value = '0';
+    statusMsg('Coupon saved: ' + (d.coupon ? d.coupon.code + ' — ' + d.coupon.discountPercent + '% off' : ''), 'ok');
+    loadAudit();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('couponClear').onclick = () => { const f = $('couponForm'); f.reset();
+  f.elements.id.value = ''; f.elements.maxUses.value = '0'; statusMsg('Coupon form cleared.'); };
+$('couponRefresh').onclick = () => loadCoupons().catch(e => statusMsg(e.message, 'err'));
 
 async function loadSettings() {
   skeleton($('settingsList'), 3);
@@ -304,7 +412,7 @@ async function loadSettings() {
 function renderSettings() {
   $('settingsList').innerHTML = table(['Key','Value','Action'],
     pageSlice(settings, sPage, 15).map(s => '<tr>' + td('Key','<b>' + esc(s.key) + '</b>') +
-      td('Value', esc(String(s.value == null ? '' : s.value).slice(0, 220)) + (String(s.value || '').length > 220 ? '…' : '')) +
+      td('Value', String(s.value || '').startsWith('data:image') ? '<span class="muted">Logo image (saved)</span>' : esc(String(s.value == null ? '' : s.value).slice(0, 220)) + (String(s.value || '').length > 220 ? '…' : '')) +
       td('Action','<button type="button" class="small secondary" data-edit-setting="' + esc(s.key) + '">Edit</button>' +
       '<button type="button" class="small danger" data-del-setting="' + esc(s.key) + '">Delete</button>') + '</tr>').join('')) +
     pagerHtml('settings', sPage, settings.length, 15);
@@ -340,12 +448,12 @@ function renderAudit() {
   const q = $('auditSearch').value.toLowerCase();
   const list = audit.filter(a => !q || JSON.stringify(a).toLowerCase().includes(q));
   $('auditList').innerHTML = table(['Date','Actor','Action','Details'],
-    pageSlice(list, aPage, 15).map(a => '<tr>' + td('Date', esc(String(a.createdAt || '').slice(0,19).replace('T',' '))) +
-      td('Actor', esc(a.actor)) + td('Action', esc(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
+    pageSlice(list, aPage, 15).map(a => '<tr>' + td('Date', fmtDate(a.createdAt)) +
+      td('Actor', esc(a.actor)) + td('Action', humanize(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
     pagerHtml('saudit', aPage, list.length, 15);
   bindPager('saudit', (p) => { aPage = p; renderAudit(); });
 }
 $('auditSearch').oninput = () => { aPage = 1; renderAudit(); };
 if (sessionStorage.getItem(TOKEN)) openPanel().catch(() => sessionStorage.removeItem(TOKEN));
-window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadSettings(), loadAudit(), loadStorage()]); };
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit(), loadStorage()]); };
 </script></body></html>
