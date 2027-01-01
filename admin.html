@@ -18,8 +18,7 @@
 <form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
 <label>Password</label><input name="password" type="password" required autocomplete="current-password">
 <p><button type="submit">Login</button> <a class="btn secondary" href="index.html#signup">New Jeweller Signup</a></p></form>
-<p class="muted">Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
-Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
+<div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></section>
 
 <section id="panel" class="hidden">
 <div class="card"><p class="greeting" id="greeting"></p><p class="greeting-sub" id="greetingSub"></p></div>
@@ -76,36 +75,71 @@ function gotoTab(tab) { currentTab = tab;
   showTab(tab).catch(e => { $('tabBody').innerHTML = '<div class="card">' + emptyState(e.message) +
     '<p style="text-align:center"><button type="button" class="secondary" onclick="gotoTab(currentTab)">Retry</button></p></div>'; });
 }
+let subPeriod = 'yearly', subGroups = 1, subAmount = null;
 function renderSubBanner() { if (!tenant) return;
   const active = tenant.subscriptionStatus === 'active' && new Date(tenant.subscriptionExpiry) > new Date();
-  const amount = cfgPrice(), upi = cfgUpi();
-  const link = upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', amount, 'OKS subscription ' + tenant.slug);
-  $('subBanner').innerHTML = '<b>' + esc(tenant.name) + '</b> · Customer portal: <b>customer.html?shop=' + esc(tenant.slug) + '</b> ' +
-    '<button type="button" class="small secondary" id="copyPortal">Copy Link</button> · Subscription: ' +
-    badge(active ? 'active' : tenant.subscriptionStatus) +
-    (tenant.subscriptionExpiry ? ' till ' + esc(String(tenant.subscriptionExpiry).slice(0,10)) : '') +
-    (active ? '' : '<form id="subForm" style="margin-top:10px"><label>' + money(amount) +
-      ' subscription to the OfBuzz UPI <b>' + esc(upi) + '</b>, then submit the UTR and screenshot. The portal goes live after approval.</label>' +
-      '<p><a class="btn small" href="' + esc(link) + '">Pay via UPI App</a>' +
-      '<button type="button" class="small secondary" id="copySubUpi">Copy UPI</button>' +
-      '<button type="button" class="small secondary" id="copySubString">Copy Payment String</button></p>' +
-      '<div class="qr-text">' + esc(link) + '</div><div class="row">' +
-      '<div><label>UTR</label><input name="utr" placeholder="UTR" required></div>' +
-      '<div><label>Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf"></div></div>' +
-      '<p><button type="submit">Submit Subscription</button>' +
-      '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form>');
-  $('copyPortal').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+  const upi = cfgUpi();
+  const pending = tenant.pendingUtr;
+  $('subBanner').innerHTML = portalCardHtml(tenant) +
+    (pending ? '<p class="muted" style="margin-top:12px">Payment waiting for OfBuzz approval: <b>' +
+      esc(tenant.pendingPeriod || '') + ', ' + esc(tenant.pendingGroups || '') + ' group(s), ' +
+      money(tenant.pendingAmount) + '</b>. Please do not pay again for the same plan.</p>' : '') +
+    '<form id="subForm" style="margin-top:14px"><h3>' + (active ? 'Renew or add groups' : 'Activate your subscription') + '</h3>' +
+    '<div class="plan-picker">' +
+    '<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly">' +
+    '<span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span>' +
+    '<span class="po-note">per group, billed every month</span></label>' +
+    '<label class="plan-option selected" data-period-option="yearly"><input type="radio" name="subPeriod" value="yearly" checked>' +
+    '<span class="po-name">Yearly</span><span class="po-price" id="yearlyPrice">Loading…</span>' +
+    '<span class="po-note">per group, billed every year</span></label></div>' +
+    '<label>Total groups you need</label><input id="groupCount" type="number" min="1" max="500" value="' +
+    esc(Math.max(1, Number(tenant.subscriptionGroups) || Number(tenant.groupLimit) || 1)) + '" inputmode="numeric">' +
+    '<div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>' +
+    '<p class="muted">Pay on the OfBuzz UPI <b>' + esc(upi) + '</b>, then submit the UTR and screenshot. ' +
+    (active ? 'Your current plan stays active while OfBuzz verifies the payment.'
+            : 'The portal goes live after OfBuzz approval.') + ' Unlimited members.</p>' +
+    '<p><a class="btn small" id="payUpiBtn" href="#">Pay via UPI App</a>' +
+    '<button type="button" class="small secondary" id="copySubUpi">Copy UPI</button>' +
+    '<button type="button" class="small secondary" id="copySubString">Copy Payment String</button></p>' +
+    '<div class="qr-text" id="subQrText">Loading price…</div><div class="row">' +
+    '<div><label>UTR</label><input name="utr" placeholder="UTR" required></div>' +
+    '<div><label>Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf"></div></div>' +
+    '<p><button type="submit">Submit Subscription Payment</button>' +
+    '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form>';
+  let payLink = '';
+  const updateCalc = () => {
+    const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
+    $('monthlyPrice').innerHTML = m == null ? spinnerHtml('Loading') : money(m);
+    $('yearlyPrice').innerHTML = y == null ? spinnerHtml('Loading') : money(y);
+    document.querySelectorAll('[data-period-option]').forEach(el =>
+      el.classList.toggle('selected', el.dataset.periodOption === subPeriod));
+    subGroups = Math.min(500, Math.max(1, parseInt($('groupCount').value, 10) || 1));
+    const unit = subPeriod === 'monthly' ? m : y;
+    subAmount = unit == null ? null : unit * subGroups;
+    $('calcText').textContent = unit == null ? 'Loading price from settings…'
+      : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
+    $('payAmount').innerHTML = subAmount == null ? spinnerHtml('Loading') : money(subAmount);
+    payLink = subAmount == null ? '' : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription ' + tenant.slug);
+    $('payUpiBtn').href = payLink || '#';
+    $('payUpiBtn').textContent = subAmount == null ? 'Loading price…' : 'Pay ' + money(subAmount) + ' via UPI App';
+    $('subQrText').textContent = payLink || 'Loading price…';
+  };
+  document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updateCalc(); });
+  $('groupCount').addEventListener('input', updateCalc);
+  updateCalc();
   const f = $('subForm');
-  if (f) { $('copySubUpi').onclick = () => copyText(upi, 'OfBuzz UPI copied');
-    $('copySubString').onclick = () => copyText(link, 'Payment string copied');
-    f.onsubmit = async (ev) => { ev.preventDefault();
-      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
-      try { const payload = { utr: ev.target.elements.utr.value.trim() };
-        const shot = ev.target.elements.screenshot.files[0];
-        if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
-        const d = await api('submitSubscription', payload, TOKEN);
-        statusMsg(d.message || 'Submitted. It will go live after OfBuzz approval.', 'ok');
-      } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); }; }
+  $('copySubUpi').onclick = () => copyText(upi, 'OfBuzz UPI copied');
+  $('copySubString').onclick = () => copyText(payLink, 'Payment string copied');
+  f.onsubmit = async (ev) => { ev.preventDefault();
+    if (subAmount == null) { statusMsg('The price is still loading. Please wait a moment, then submit.', 'err'); return; }
+    const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
+    try { const payload = { utr: ev.target.elements.utr.value.trim(), period: subPeriod, groups: subGroups, amount: subAmount };
+      const shot = ev.target.elements.screenshot.files[0];
+      if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
+      const d = await api('submitSubscription', payload, TOKEN);
+      statusMsg(d.message || 'Submitted. OfBuzz will verify and update your plan.', 'ok');
+      const me = await api('me', {}, TOKEN); tenant = me.tenant; renderSubBanner();
+    } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
   const r = $('retrySetup');
   if (r) r.onclick = async () => { busy(r, true, 'Setting up…');
     try { const d = await api('provisionRetry', {}, TOKEN); tenant = d.tenant; applyTenant(); renderSubBanner(); statusMsg('Data setup ready.', 'ok'); }
@@ -127,7 +161,7 @@ function selectField(label, name, options) {
     options.map(o => Array.isArray(o) ? '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'
       : '<option value="' + esc(o) + '">' + esc(o) + '</option>').join('') + '</select></div>'; }
 function purityField(name) { return selectField('Gold Purity', name || 'purity',
-  [['22','22kt'],['24','24kt'],['18','18kt'],['custom','Custom (value neeche)']]) +
+  [['22','22kt'],['24','24kt'],['18','18kt'],['custom','Custom (value below)']]) +
   field('Custom Purity kt (only for custom)','customPurity','number'); }
 function resolvePurity(f) { const p = f.purity === 'custom' ? f.customPurity : f.purity;
   delete f.customPurity; if (p) { f.purity = p; f.ratePurity = p; } return f; }
@@ -175,7 +209,7 @@ async function showTab(tab) {
       '<p>' + Object.keys(PLAN_TEMPLATES).map(k => '<button type="button" class="secondary small" data-template="' + esc(k) + '">' + esc(PLAN_TEMPLATES[k].name) + '</button>').join('') + '</p>' +
       '<form id="planForm"><input type="hidden" name="id"><div class="row">' +
       field('Plan Name','name','text',true) + '<div><label>Group</label><select name="groupId">' + groupOptions() + '</select></div>' +
-      field('Pay Months (member dega)','payMonths','number') + field('Bonus Months (jeweller dega)','bonusMonths','number') +
+      field('Pay Months (member pays)','payMonths','number') + field('Bonus Months (jeweller gives)','bonusMonths','number') +
       selectField('Installment Type','installmentType',['fixed','flexible','minimum','multiple']) +
       field('Installment Amount ₹','installmentAmount','number') + field('Minimum Amount ₹','minAmount','number') +
       selectField('Bonus Type','bonusType',['installments','fixed','percentTotal','makingDiscount']) +
@@ -191,7 +225,7 @@ async function showTab(tab) {
       purityField('purity') +
       selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
       field('Making Charge Discount %','makingDiscount','number') +
-      field('Missed Limit (plan band)','missedLimit','number') +
+      field('Missed Limit (plan closes)','missedLimit','number') +
       selectField('Early Exit','earlyExitRule',['noBenefit','fullBenefit','partialBenefit']) +
       selectField('Redemption','redemptionType',['jewellery','jewelleryCoin','coin','any']) +
       field('Redemption Window Days','redemptionWindowDays','number') +
@@ -244,7 +278,13 @@ async function showTab(tab) {
   }
   else if (tab === 'Groups') {
     await refreshLists(); let page = 1, query = '';
-    body.innerHTML = '<div class="card"><h3>Create Group</h3><form id="groupForm"><div class="row">' +
+    const gLimit = Number(tenant.groupLimit) > 0 ? Number(tenant.groupLimit) : 0;
+    const gUsed = groups.filter(g => g.status !== 'archived').length;
+    body.innerHTML = '<div class="card"><h3>Create Group</h3>' +
+      '<p class="muted">' + (gLimit ? 'Your plan allows <b>' + gLimit + ' group(s)</b> and you are using <b>' + gUsed + '</b>.'
+        : 'Your plan has <b>unlimited groups</b>.') + ' Members are unlimited.' +
+      (gLimit && gUsed >= gLimit ? ' To add more groups, renew or upgrade from the subscription banner above, or tap Support.' : '') + '</p>' +
+      '<form id="groupForm"><div class="row">' +
       field('Group Name','name','text',true) + field('Group Number','number','number') + field('Notes','notes','text') +
       '</div><button type="submit">Create Group</button></form></div>' +
       '<div class="card" style="margin-top:16px"><h3>Groups</h3><label>Search groups</label>' +
@@ -309,7 +349,8 @@ async function showTab(tab) {
       field('Member Name','name','text',true) + field('Mobile','phone','tel',true) + field('Email (for OTP)','email','email',true) +
       '<div><label>Plan</label><select name="planId">' + planOptions() + '</select></div>' +
       '<div><label>Group</label><select name="groupId">' + groupOptions() + '</select></div>' +
-      field('Monthly Amount ₹','monthlyAmount','number') + field('Units','units','number') +
+      '<div><label>Monthly Amount ₹</label><input name="monthlyAmount" type="number" min="0">' +
+      '<small class="muted" id="minAmountHint"></small></div>' + field('Units','units','number') +
       field('Joining Date','joinDate','date') + field('Locked Rate (rate-lock plan)','lockedRate','number') +
       field('Nominee Name','nomineeName','text') + field('Nominee ID','nomineeId','text') +
       field('Referral Code','referralCode','text') + '</div>' +
@@ -318,19 +359,32 @@ async function showTab(tab) {
       '<div><label>Nominee Document</label><input type="file" name="nomineeDoc" accept="image/*,application/pdf"></div></div>' +
       '<button type="submit">Enroll Member</button></form><div id="enrollResult"></div></div>';
     if (!plans.length) statusMsg('Create a plan in the Plans tab first, then enroll members.');
+    const planSel = document.querySelector('[name=planId]');
+    const updateMinHint = () => { const p = plans.find(x => x.id === planSel.value);
+      const hint = $('minAmountHint'); const amt = document.querySelector('[name=monthlyAmount]');
+      if (p && (p.installmentType === 'flexible' || p.installmentType === 'minimum') && Number(p.minAmount) > 0) {
+        hint.textContent = 'Minimum ' + money(p.minAmount) + ' per month for this plan. The customer chooses the amount, same every month.';
+        amt.min = p.minAmount;
+      } else { hint.textContent = p && Number(p.installmentAmount) ? 'Plan amount: ' + money(p.installmentAmount) : ''; amt.min = 0; } };
+    planSel.onchange = updateMinHint; updateMinHint();
     $('enrollForm').onsubmit = async (ev) => { ev.preventDefault();
       const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Enrolling…');
       try { const f = formData(ev.target);
+        const selPlan = plans.find(x => x.id === f.planId);
+        if (selPlan && (selPlan.installmentType === 'flexible' || selPlan.installmentType === 'minimum') &&
+            Number(selPlan.minAmount) > 0 && Number(f.monthlyAmount || selPlan.installmentAmount) < Number(selPlan.minAmount)) {
+          statusMsg('Monthly amount must be at least ' + money(selPlan.minAmount) + ' for this plan.', 'err');
+          busy(btn, false); return; }
         for (const [input, prefix] of [['photo','photo'],['doc','doc'],['nomineeDoc','nomineeDoc']]) {
           const file = ev.target.querySelector('[name=' + input + ']').files[0];
           if (file) Object.assign(f, prefixedPayload(prefix, await filePayload(file))); }
         const d = await api('enrollMember', f, TOKEN);
         $('enrollResult').innerHTML = '<p>Enrolled: <b>' + esc(d.member.accountCode) + ' — ' + esc(d.member.name) + '</b></p>' +
-          '<p class="muted">Customer portal: <b>customer.html?shop=' + esc(tenant.slug) + '</b></p>' +
+          '<div style="margin-top:12px">' + portalCardHtml(tenant) + '</div>' +
           '<button type="button" class="secondary" id="printEnroll">Print Enrollment Form</button>' +
           '<button type="button" class="secondary" id="copyPortal2">Copy Portal Link</button>';
         $('printEnroll').onclick = () => window.print();
-        $('copyPortal2').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+        $('copyPortal2').onclick = () => copyText(portalUrl(tenant.slug), 'Portal link copied');
         statusMsg('Member enrolled.', 'ok');
       } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
   }
@@ -522,7 +576,7 @@ async function showTab(tab) {
       field('GST','gst','text') + field('PAN','pan','text') +
       purityField('purity') + selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
       '</div><button type="submit">Save Settings</button></form>' +
-      '<p class="muted">Customer portal link: <b>customer.html?shop=' + esc(tenant.slug) + '</b> ' +
+      '<p class="muted">Customer portal link: <b>' + esc(portalUrl(tenant.slug)) + '</b> ' +
       '<button type="button" class="small secondary" id="copyPortal3">Copy Link</button></p></div>';
     const f = $('brandForm');
     ['name','ownerName','schemeName','logoUrl','color','upiId','payeeName','bankName','supportPhone','whatsapp','phone',
@@ -530,7 +584,7 @@ async function showTab(tab) {
     const pur = String(tenant.ratePurity || tenant.purity || '22');
     f.elements.purity.value = ['22','24','18'].includes(pur) ? pur : 'custom';
     f.elements.customPurity.value = pur;
-    $('copyPortal3').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+    $('copyPortal3').onclick = () => copyText(portalUrl(tenant.slug), 'Portal link copied');
     f.onsubmit = async (ev) => { ev.preventDefault();
       const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
       try { const data = resolvePurity(formData(ev.target)); delete data.logo;
