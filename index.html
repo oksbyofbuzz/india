@@ -13,14 +13,29 @@
 <div id="statusBar" class="status-bar hidden" role="status" aria-live="polite"></div>
 <div class="timebar"><span class="live-clock" data-clock></span><span class="last-updated" id="lastUpdated"></span></div>
 <main>
-<section class="hero"><img class="hero-logo" data-cfg-logo alt="OKS logo">
+<section class="hero">
+<div class="hero-copy">
+<img class="hero-logo" data-cfg-logo alt="OfBuzz Technology logo">
 <div class="eyebrow">For Jewellers of India</div>
 <h1 data-cfg="heroTitle">Your kitty. Your rules. One permanent system.</h1>
-<p data-cfg="heroSubtitle"></p>
-<p><a class="btn" href="#signup">Start Your Portal</a>
+<p data-cfg="heroSubtitle">11+1, 12+1, 10+2, lucky draw, gift or no gift — every jeweller builds their own scheme, in their own branding. Member installments go straight to your UPI. No gateway, no KYC hassle.</p>
+<div class="hero-cta"><a class="btn" href="#signup">Start Your Portal</a>
 <a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a>
-<a class="btn secondary" href="#login">Jeweller Login</a></p>
-<p class="muted">Demo call: <a data-cfg-demo href="tel:+917827201014"></a> · Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a></p>
+<a class="btn secondary" href="#login">Jeweller Login</a></div>
+<div class="trust-points">
+<span data-icon-slot="check">Priced per group</span>
+<span data-icon-slot="check">Monthly or yearly billing</span>
+<span data-icon-slot="check">Unlimited members</span>
+<span data-icon-slot="check">Your own UPI, no gateway</span>
+</div>
+</div>
+<div class="hero-panel" aria-label="OKS at a glance">
+<div class="hp-head"><span class="hp-title">OKS at a glance</span><span class="badge ok">Live system</span></div>
+<div class="hp-row"><span class="hp-ic" data-icon-slot="layers"></span><div><b>Every scheme, your rules</b><small>11+1, 12+1, 10+2, lucky draw, gift or no gift</small></div></div>
+<div class="hp-row"><span class="hp-ic" data-icon-slot="users"></span><div><b>Customer passbook portal</b><small>Members pay by UPI and see grams, wins and statement</small></div></div>
+<div class="hp-row"><span class="hp-ic" data-icon-slot="wallet"></span><div><b>Money straight to your UPI</b><small>No gateway, no KYC hassle, you approve payments</small></div></div>
+<div class="hp-row"><span class="hp-ic" data-icon-slot="shield"></span><div><b>Safe and private data</b><small>Separate data for every jeweller, email OTP security</small></div></div>
+</div>
 </section>
 
 <section id="features"><h2 style="text-align:center">Everything, in one system</h2>
@@ -34,13 +49,13 @@
 </div></section>
 
 <section class="grid" style="margin-top:18px">
-<div class="card" id="pricing"><h2>Simple Pricing</h2><div class="price" data-cfg-price>₹999<span class="per">/year</span></div>
+<div class="card" id="pricing"><h2>Simple Pricing</h2><div class="price" data-cfg-price><span class="price-loading">Loading price…</span></div>
 <p class="muted" data-cfg="pricingNote"></p>
 <p>Subscription UPI: <b data-cfg-upi></b>
 <button type="button" class="small secondary" id="copyOfbuzzUpi">Copy UPI</button></p>
 <p><a class="btn" href="#signup">Start Your Portal</a>
 <a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a></p>
-<p class="muted">Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a></p></div>
+<div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></div>
 
 <div class="card" id="login"><h2>Jeweller Login</h2>
 <form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
@@ -62,7 +77,7 @@
 <div><label>Owner Name *</label><input name="ownerName" maxlength="120"></div>
 <div><label>Business / Jewellery Name *</label><input name="name" maxlength="120"></div>
 <div><label>Portal Link Name (slug) *</label><input name="slug" maxlength="60" placeholder="e.g. suman-jewellers">
-<small class="muted">Customer link: customer.html?shop=<span id="slugPreview">your-shop</span></small></div>
+<small class="muted">Customer link: oks.ofbuzztechnology.in/customer.html?shop=<span id="slugPreview">your-shop</span></small></div>
 <div><label>Scheme Name</label><input name="schemeName" maxlength="120" placeholder="e.g. Golden Rose Magic"></div>
 <div><label>Password (min 8 characters) *</label><input name="password" type="password" minlength="8" autocomplete="new-password"></div>
 <div><label>Confirm Password *</label><input name="password2" type="password" autocomplete="new-password"></div>
@@ -106,12 +121,12 @@
 <option value="10g">Per 10 gram</option><option value="1g">Per gram</option></select></div>
 </div></div>
 
-<div class="wstep hidden" data-step="5"><h3>Step 5 · Pehli Scheme / Plan</h3>
+<div class="wstep hidden" data-step="5"><h3>Step 5 · Your First Scheme / Plan</h3>
 <p id="templateBtns"></p><div class="row">
 <div><label>Plan Template</label><select name="planTemplate" id="planTemplate"></select></div>
 <div><label>Plan Name</label><input name="planName" maxlength="120"></div>
-<div><label>Pay Months (member dega)</label><input name="payMonths" type="number" min="1" max="60"></div>
-<div><label>Bonus Months (jeweller dega)</label><input name="bonusMonths" type="number" min="0" max="24"></div>
+<div><label>Pay Months (member pays)</label><input name="payMonths" type="number" min="1" max="60"></div>
+<div><label>Bonus Months (jeweller gives)</label><input name="bonusMonths" type="number" min="0" max="24"></div>
 <div><label>Installment Amount ₹</label><input name="installmentAmount" type="number" min="0" placeholder="e.g. 5000"></div>
 <div><label>Bonus Type</label><select name="bonusType">
 <option value="installments">Bonus installments</option><option value="fixed">Fixed amount ₹</option>
@@ -142,7 +157,15 @@
 <div id="payScreen" class="hidden">
 <h3>Portal created — now pay the subscription</h3>
 <p id="portalInfo"></p>
-<div class="row"><div class="card"><div class="muted">Amount</div><div class="stat" id="payAmount"></div>
+<div class="row"><div class="card"><h3>Choose your plan</h3>
+<div class="plan-picker" id="planPicker">
+<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly"><span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span><span class="po-note">per group, billed every month</span></label>
+<label class="plan-option selected" data-period-option="yearly"><input type="radio" name="subPeriod" value="yearly" checked><span class="po-name">Yearly</span><span class="po-price" id="yearlyPrice">Loading…</span><span class="po-note">per group, billed every year</span></label>
+</div>
+<label>How many groups do you need?</label>
+<input id="groupCount" type="number" min="1" max="500" value="1" inputmode="numeric">
+<div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>
+<div class="muted">Unlimited members in every plan. You can add more groups later from your admin panel.</div>
 <p>OfBuzz UPI: <b id="payUpi"></b></p>
 <p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
 <button type="button" class="secondary" id="copyPayUpi">Copy UPI ID</button>
@@ -159,12 +182,11 @@
 </div></div></div>
 </section>
 
-<section id="faq" style="margin-top:18px"><h2 style="text-align:center">Sawaal Jawaab</h2>
+<section id="faq" style="margin-top:18px"><h2 style="text-align:center">Questions and Answers</h2>
 <div class="grid" id="cfgFaq"></div></section>
 </main>
 <footer><span data-cfg="footerText"></span><br>
-Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
-Demo: <a data-cfg-demo href="tel:+917827201014"></a></footer>
+<div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></footer>
 <script src="oks.js"></script>
 <script>
 const STEP_NAMES = ['Owner & Shop','Contact & OTP','Address','Branding & UPI','Scheme','Review'];
@@ -260,7 +282,7 @@ function validateStep(n) {
 $('nextStep').onclick = () => { if (validateStep(step)) { saveDraft(); goStep(step + 1); } };
 $('prevStep').onclick = () => goStep(step - 1);
 function renderReview() { const d = formData(form);
-  const rows = [['Owner',d.ownerName],['Shop',d.name],['Portal link','customer.html?shop=' + d.slug],['Scheme',d.schemeName],
+  const rows = [['Owner',d.ownerName],['Shop',d.name],['Portal link', portalUrl(d.slug)],['Scheme',d.schemeName],
     ['Email',d.email],['Mobile',d.phone],['WhatsApp',d.whatsapp],['Address',[d.address,d.city,d.state,d.pincode].filter(Boolean).join(', ')],
     ['GST',d.gst],['PAN',d.pan],['UPI',d.upiId],['Payee',d.payeeName],['Bank',d.bankName],
     ['Purity',(d.ratePurity === 'custom' ? d.customPurity : d.ratePurity) + 'kt · per ' + (d.rateUnit === '1g' ? 'gram' : '10g')],
@@ -277,17 +299,30 @@ $('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.t
   try { await api('signupOtp', { email }); statusMsg('OTP sent to your email.', 'ok'); }
   catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 
+let subPeriod = 'yearly', subGroups = 1, subAmount = null;
 function updatePayScreen(info) {
-  const amount = num(info && (info.subscriptionPrice || info.price), cfgPrice());
   const upi = (info && info.ofbuzzUpiId) || cfgUpi();
-  payString = upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', amount, 'OKS subscription');
-  $('payAmount').textContent = money(amount) + ' /year';
-  $('payUpi').textContent = upi; $('qrText').textContent = payString;
-  $('upiPayBtn').href = payString; $('upiPayBtn').textContent = 'Pay ' + money(amount) + ' via UPI App';
+  const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
+  $('monthlyPrice').innerHTML = m == null ? spinnerHtml('Loading') : money(m);
+  $('yearlyPrice').innerHTML = y == null ? spinnerHtml('Loading') : money(y);
+  document.querySelectorAll('[data-period-option]').forEach(el =>
+    el.classList.toggle('selected', el.dataset.periodOption === subPeriod));
+  subGroups = Math.min(500, Math.max(1, parseInt($('groupCount').value, 10) || 1));
+  const unit = subPeriod === 'monthly' ? m : y;
+  subAmount = unit == null ? null : unit * subGroups;
+  $('calcText').textContent = unit == null ? 'Loading price from settings…'
+    : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
+  $('payAmount').innerHTML = subAmount == null ? spinnerHtml('Loading') : money(subAmount);
+  payString = subAmount == null ? '' : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription');
+  $('payUpi').textContent = upi; $('qrText').textContent = payString || 'Loading price…';
+  $('upiPayBtn').href = payString || '#';
+  $('upiPayBtn').textContent = subAmount == null ? 'Loading price…' : 'Pay ' + money(subAmount) + ' via UPI App';
 }
+document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updatePayScreen(); });
+$('groupCount').addEventListener('input', () => updatePayScreen());
 $('copyPayUpi').onclick = () => copyText(cfgUpi(), 'OfBuzz UPI copied');
 $('copyPayString').onclick = () => copyText(payString, 'Payment string copied');
-$('copyPortalLink').onclick = () => copyText(portalLink || ('customer.html?shop=' + form.elements.slug.value), 'Portal link copied');
+$('copyPortalLink').onclick = () => copyText(portalLink || portalUrl(form.elements.slug.value), 'Portal link copied');
 
 form.onsubmit = async (ev) => { ev.preventDefault();
   for (let n = 1; n <= 5; n++) if (!validateStep(n)) { goStep(n); return; }
@@ -304,7 +339,7 @@ form.onsubmit = async (ev) => { ev.preventDefault();
     const out = await api('signup', d);
     if (out.token) sessionStorage.setItem('oks_admin_token', out.token);
     const slug = (out.tenant && out.tenant.slug) || d.slug;
-    portalLink = 'customer.html?shop=' + slug;
+    portalLink = portalUrl(slug);
     $('portalInfo').innerHTML = 'Customer portal link: <b>' + esc(portalLink) + '</b><br>Scheme: <b>' +
       esc(d.schemeName || d.planName) + '</b> · Purity: <b>' + esc(d.ratePurity) + 'kt</b>';
     updatePayScreen(out.info || out);
@@ -319,7 +354,8 @@ $('subForm').onsubmit = async (ev) => { ev.preventDefault();
   if (!/^[A-Za-z0-9]{6,40}$/.test(utr)) { markBad(ev.target.elements.utr, 'Enter a valid UTR or reference number.'); return; }
   const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
   try {
-    const payload = { utr };
+    if (subAmount == null) { statusMsg('The price is still loading. Please wait a moment, then submit.', 'err'); return; }
+    const payload = { utr, period: subPeriod, groups: subGroups, amount: subAmount };
     const shot = ev.target.elements.screenshot.files[0];
     if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
     const d = await api('submitSubscription', payload, 'oks_admin_token');
@@ -333,7 +369,7 @@ $('loginForm').onsubmit = async (ev) => { ev.preventDefault();
   try { const d = await api('login', formData(ev.target));
     if (d.tenant) { sessionStorage.setItem('oks_admin_token', d.token); location.href = 'admin.html'; }
     else if (d.user && d.user.role === 'super') { sessionStorage.setItem('oks_super_token', d.token); location.href = 'ofbuzzadmin.html'; }
-    else statusMsg('Login succeeded, but no panel was found. Please contact support: ' + cfgSupportEmail());
+    else statusMsg('Login succeeded, but no panel was found. Please tap the Support button for help.');
   } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
 window.OKS_REFRESH = async () => { await loadPublicConfig(); };
