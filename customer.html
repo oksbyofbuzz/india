@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src https:; frame-src blob:">
+<title>Customer Passbook — OKS</title><link rel="stylesheet" href="oks.css"></head>
+<body>
+<div class="announce hidden" data-cfg-announcement></div>
+<header class="top"><div class="brandwrap"><img id="shopLogo" data-cfg-logo alt="Shop logo">
+<div class="brand" id="brand"><span data-cfg="brandName">OKS</span><small>Customer Passbook</small></div></div>
+<nav><a href="index.html">OKS Home</a>
+<button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
+<button type="button" class="small secondary" data-theme-toggle>Dark</button>
+<a href="#" id="logout" class="hidden">Logout</a></nav></header>
+<div id="statusBar" class="status-bar hidden" role="status" aria-live="polite"></div>
+<div class="timebar"><span class="live-clock" data-clock></span><span class="last-updated" id="lastUpdated"></span></div>
+<main>
+<section class="card" id="loginCard"><h2 id="shopName">Customer Login</h2>
+<p class="greeting" id="loginGreeting"></p>
+<p class="muted">Enter your mobile number. If this is your first time, or you forgot your MPIN, set it with an email OTP.</p>
+<form id="checkForm"><label>Mobile Number</label><input name="phone" inputmode="numeric" maxlength="10" required>
+<button type="submit">Continue</button></form>
+<form id="loginForm" class="hidden"><label>6-Digit MPIN</label>
+<input name="mpin" type="password" inputmode="numeric" maxlength="6" required>
+<p><button type="submit">Open Passbook</button>
+<button type="button" class="secondary" id="forgotBtn">Forgot MPIN — Email OTP</button>
+<button type="button" class="secondary" id="changePhone1">Change Phone</button></p></form>
+<form id="otpForm" class="hidden"><label>Email OTP</label><input name="otp" inputmode="numeric" maxlength="6" required>
+<label>New 6-Digit MPIN</label><input name="mpin" type="password" inputmode="numeric" maxlength="6" required>
+<label>Confirm MPIN</label><input name="mpin2" type="password" inputmode="numeric" maxlength="6" required>
+<p><button type="submit">Set MPIN & Open</button>
+<button type="button" class="secondary" id="resendBtn">Resend OTP</button>
+<button type="button" class="secondary" id="changePhone2">Change Phone</button></p></form>
+<p class="muted">Help: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
+Demo: <a data-cfg-demo href="tel:+917827201014"></a></p>
+</section>
+
+<section id="portal" class="hidden">
+<div class="card"><p class="greeting" id="greeting"></p>
+<h2 id="memberTitle" style="margin:6px 0"></h2><p class="muted" id="memberMeta"></p>
+<p id="purityLine"></p>
+<label>Switch Account</label><select id="accountSwitch"></select>
+<div class="grid" style="margin-top:14px">
+<div class="card"><div class="muted">Paid</div><div class="stat" id="stPaid"></div></div>
+<div class="card"><div class="muted" id="gramsLabel">Booked Gold</div><div class="stat" id="stGrams"></div></div>
+<div class="card"><div class="muted">Maturity Value</div><div class="stat" id="stMaturity"></div></div>
+<div class="card"><div class="muted">Draw Status</div><div class="stat" id="stWin" style="font-size:24px"></div></div>
+</div></div>
+
+<div class="card" style="margin-top:16px"><h3>Pay Installment</h3>
+<p class="muted">Payment goes straight to the jeweller's UPI. Pay, then submit the UTR; the jeweller will verify and approve it.</p>
+<div id="payAccounts"></div>
+<p>Jeweller UPI: <b id="jewellerUpi"></b></p>
+<p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
+<button type="button" class="secondary" id="copyUpi">Copy UPI ID</button>
+<button type="button" class="secondary" id="copyPayString">Copy Payment String</button></p>
+<div class="qr-text" id="qrText"></div>
+<form id="payForm"><div class="row">
+<div><label>Month No.</label><input name="month" type="number" min="1" value="1" required></div>
+<div><label>UTR / Reference No.</label><input name="utr" maxlength="40" required></div></div>
+<label>Payment Screenshot (optional, auto-compressed)</label><input name="screenshot" type="file" accept="image/*,application/pdf">
+<button type="submit">Submit Payment Proof</button></form></div>
+
+<div class="card" style="margin-top:16px"><h3>Passbook</h3><div id="passbookTable"></div>
+<p><button type="button" class="secondary" id="printBtn">Print / Detailed Statement</button>
+<button type="button" class="secondary" id="tncBtn">Scheme Terms & Conditions</button></p></div>
+
+<div class="card" style="margin-top:16px"><h3>Lucky Draw Wins</h3><div id="winsBox"></div></div>
+
+<div class="grid" style="margin-top:16px">
+<div class="card"><h3>Gold Settlement Request</h3>
+<form id="settleForm"><label>Note</label><textarea name="note" placeholder="Maturity / early settlement request"></textarea>
+<button type="submit">Request Settlement</button></form></div>
+<div class="card"><h3>Change MPIN</h3>
+<form id="mpinForm"><label>Old MPIN</label><input name="oldMpin" type="password" inputmode="numeric" maxlength="6" required>
+<label>New MPIN</label><input name="newMpin" type="password" inputmode="numeric" maxlength="6" required>
+<button type="submit">Change MPIN</button></form></div>
+</div>
+</section>
+</main>
+<footer><span data-cfg="footerText"></span><br>
+Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a></footer>
+<script src="oks.js"></script>
+<script>
+const slug = new URLSearchParams(location.search).get('shop') || '';
+const TOKEN = 'oks_customer_token';
+let phone = '', tenant = null, accounts = [], current = null, passbook = null, payString = '';
+$('loginGreeting').textContent = greeting('');
+loadPublicConfig();
+if (!slug) statusMsg('The shop name is missing from this portal link. Please ask your jeweller for the correct link.');
+else api('publicTenant', { slug }).then(d => { tenant = d.tenant; applyTenant(); }).catch(e => statusMsg(e.message));
+function applyTenant() { if (!tenant) return;
+  $('shopName').textContent = tenant.schemeName || tenant.name;
+  $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Customer Passbook') + '</small>';
+  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) $('shopLogo').src = tenant.logoUrl;
+  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
+    document.documentElement.style.setProperty('--brand', tenant.color);
+    document.documentElement.style.setProperty('--brand2', tenant.color); }
+  document.title = (tenant.schemeName || tenant.name) + ' — Customer Passbook';
+}
+function resetToPhone() { $('loginForm').classList.add('hidden'); $('otpForm').classList.add('hidden');
+  $('checkForm').classList.remove('hidden'); }
+$('changePhone1').onclick = resetToPhone; $('changePhone2').onclick = resetToPhone;
+$('checkForm').onsubmit = async (ev) => { ev.preventDefault();
+  phone = formData(ev.target).phone.trim();
+  if (!/^\d{10}$/.test(phone)) { statusMsg('Enter a 10-digit mobile number.'); return; }
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Checking…');
+  try { const d = await api('customerCheck', { slug, phone });
+    if (!d.found) { statusMsg('No account was found for this mobile number. Please contact your jeweller.'); return; }
+    if (d.hasMpin) $('loginForm').classList.remove('hidden');
+    else { await api('customerOtp', { slug, phone }); $('otpForm').classList.remove('hidden'); statusMsg('OTP sent to your email.', 'ok'); }
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+async function sendOtp() { await api('customerOtp', { slug, phone });
+  $('otpForm').classList.remove('hidden'); statusMsg('OTP sent to your email.', 'ok'); }
+$('forgotBtn').onclick = () => sendOtp().catch(e => statusMsg(e.message, 'err'));
+$('resendBtn').onclick = () => sendOtp().catch(e => statusMsg(e.message, 'err'));
+$('loginForm').onsubmit = async (ev) => { ev.preventDefault();
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Opening…');
+  try { const d = await api('customerLogin', { slug, phone, mpin: formData(ev.target).mpin });
+    sessionStorage.setItem(TOKEN, d.token); accounts = d.accounts; tenant = d.tenant;
+    await openPortal();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('otpForm').onsubmit = async (ev) => { ev.preventDefault();
+  const f = formData(ev.target);
+  if (!/^\d{6}$/.test(f.mpin)) { statusMsg('MPIN must be 6 digits.'); return; }
+  if (f.mpin !== f.mpin2) { statusMsg('Both MPINs do not match.'); return; }
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Setting…');
+  try { const d = await api('customerSetMpin', { slug, phone, otp: f.otp, mpin: f.mpin });
+    sessionStorage.setItem(TOKEN, d.token); accounts = d.accounts; tenant = d.tenant;
+    await openPortal();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('logout').onclick = async (ev) => { ev.preventDefault();
+  try { await api('logout', {}, TOKEN); } catch (e) {}
+  sessionStorage.removeItem(TOKEN); location.reload(); };
+async function openPortal(memberId) {
+  skeleton($('passbookTable'), 3);
+  const d = await api('customerPassbook', { memberId: memberId || '' }, TOKEN);
+  passbook = d.passbook; accounts = d.accounts; tenant = passbook.tenant; current = passbook.member;
+  applyTenant();
+  $('loginCard').classList.add('hidden'); $('portal').classList.remove('hidden');
+  $('logout').classList.remove('hidden');
+  $('greeting').textContent = greeting(current.name);
+  $('memberTitle').textContent = current.name + ' · ' + current.accountCode;
+  const plan = passbook.plan || {};
+  $('memberMeta').textContent = (plan.name || '') + ' · Joining: ' + (current.joinDate || '-') +
+    ' · ' + money(current.monthlyAmount) + '/month · ' + (current.status || '');
+  const purity = plan.purity || plan.ratePurity || tenant.ratePurity || tenant.purity || '';
+  const unit = plan.rateUnit || tenant.rateUnit || '';
+  $('purityLine').innerHTML = purity ? 'Gold purity: <b>' + esc(purity) + 'kt</b>' +
+    (unit ? ' · Rate basis: <b>per ' + esc(unit === '1g' ? 'gram' : '10g') + '</b>' : '') : '';
+  $('gramsLabel').textContent = 'Booked Gold' + (purity ? ' (' + purity + 'kt)' : '');
+  $('accountSwitch').innerHTML = accounts.map(a => '<option value="' + esc(a.id) + '"' + (a.id === current.id ? ' selected' : '') + '>' +
+    esc(a.accountCode) + ' — ' + esc(a.name) + ' (' + money(a.monthlyAmount) + '/month)</option>').join('');
+  $('stPaid').textContent = money(passbook.stats.paidAmount) + ' (' + passbook.stats.paidCount + ')';
+  $('stGrams').textContent = passbook.stats.bookedGrams + ' g' + (purity ? ' · ' + purity + 'kt' : '');
+  $('stMaturity').textContent = money(passbook.totalMaturityValue);
+  $('stWin').textContent = passbook.stats.winCount ? passbook.stats.winCount + 'x Lucky Draw Winner' : 'Non-Winner';
+  $('jewellerUpi').textContent = tenant.upiId || '-';
+  $('payAccounts').innerHTML = accounts.map(a =>
+    '<label><input type="checkbox" class="payAcct" value="' + esc(a.id) + '" data-amount="' + esc(a.monthlyAmount) + '"' +
+    (a.id === current.id ? ' checked' : '') + ' style="width:auto"> ' + esc(a.accountCode) + ' — ' + money(a.monthlyAmount) + '</label>').join('');
+  updateUpi();
+  document.querySelectorAll('.payAcct').forEach(c => c.onchange = updateUpi);
+  const txs = passbook.stats.transactions || [];
+  $('passbookTable').innerHTML = table(['Month','Amount','UTR','Rate','Purity','Grams','Status','Date'],
+    txs.map(t => '<tr>' + td('Month', esc(t.month)) + td('Amount', money(t.allocationAmount || t.amount)) +
+      td('UTR', esc(t.utr)) + td('Rate', esc(t.rateApplied || '-') + (t.rateUnit ? ' /' + esc(t.rateUnit) : '')) +
+      td('Purity', (t.purity || t.ratePurity || purity) ? esc(t.purity || t.ratePurity || purity) + 'kt' : '-') +
+      td('Grams', esc(t.bookedGrams || '-')) + td('Status', badge(t.status)) +
+      td('Date', esc(String(t.createdAt || '').slice(0, 10))) + '</tr>').join(''));
+  const wins = passbook.stats.wins || [];
+  $('winsBox').innerHTML = wins.length ? table(['Month','Date','Prize'],
+    wins.map(w => '<tr>' + td('Month', esc(w.winMonth)) + td('Date', esc(w.winDate)) + td('Prize', money(w.prizeAmount)) + '</tr>').join(''))
+    : emptyState('No lucky draw win recorded yet. Best of luck!');
+}
+function selectedAllocations(month) {
+  return [...document.querySelectorAll('.payAcct:checked')].map(c => ({ memberId: c.value, month, amount: Number(c.dataset.amount) }));
+}
+function updateUpi() {
+  const total = selectedAllocations(1).reduce((s, a) => s + a.amount, 0);
+  payString = upiLink(tenant.upiId, tenant.payeeName || tenant.name, total, 'OKS ' + current.accountCode);
+  $('upiPayBtn').href = payString;
+  $('upiPayBtn').textContent = 'Pay ' + money(total) + ' via UPI App';
+  $('qrText').textContent = payString;
+}
+$('accountSwitch').onchange = (ev) => openPortal(ev.target.value).catch(e => statusMsg(e.message, 'err'));
+$('copyUpi').onclick = () => copyText(tenant.upiId || '', 'UPI ID copied');
+$('copyPayString').onclick = () => copyText(payString, 'Payment string copied');
+$('payForm').onsubmit = async (ev) => { ev.preventDefault();
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
+  try { const f = formData(ev.target);
+    const allocations = selectedAllocations(Number(f.month));
+    if (!allocations.length) { statusMsg('Please select at least one account.'); return; }
+    if (!/^[A-Za-z0-9]{6,40}$/.test(f.utr.trim())) { statusMsg('Enter a valid UTR or reference number.'); return; }
+    const payload = { allocations, utr: f.utr.trim() };
+    const file = ev.target.querySelector('[name=screenshot]').files[0];
+    if (file) { const p = await filePayload(file); Object.assign(payload, prefixedPayload('screenshot', p), p); }
+    const d = await api('customerSubmitPayment', payload, TOKEN);
+    statusMsg(d.message || 'Payment proof submitted.', 'ok'); ev.target.reset();
+    ev.target.elements.month.value = f.month; await openPortal(current.id);
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('settleForm').onsubmit = async (ev) => { ev.preventDefault();
+  const r = await askModal('Send settlement request?', 'A maturity or early settlement request will be sent to the jeweller.', { yes:'Send Request' });
+  if (!r.ok) return;
+  try { await api('customerSettlementRequest', { memberId: current.id, note: formData(ev.target).note }, TOKEN);
+    statusMsg('Settlement request sent to the jeweller.', 'ok'); ev.target.reset();
+  } catch (e) { statusMsg(e.message, 'err'); } };
+$('mpinForm').onsubmit = async (ev) => { ev.preventDefault();
+  const f = formData(ev.target);
+  if (!/^\d{6}$/.test(f.newMpin)) { statusMsg('New MPIN must be 6 digits.'); return; }
+  try { await api('customerResetMpinOld', f, TOKEN); statusMsg('MPIN changed.', 'ok'); ev.target.reset(); }
+  catch (e) { statusMsg(e.message, 'err'); } };
+$('printBtn').onclick = () => window.print();
+$('tncBtn').onclick = () => { const box = showModal('<h3>Terms & Conditions</h3><div style="white-space:pre-wrap">' +
+  esc((passbook.plan && passbook.plan.tnc) || 'Please confirm the terms with your jeweller.') +
+  '</div><p><button type="button" onclick="hideModal()">Close</button></p>'); };
+if (sessionStorage.getItem(TOKEN)) openPortal().catch(() => sessionStorage.removeItem(TOKEN));
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (current) await openPortal(current.id); };
+</script></body></html>
