@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src https:; frame-src blob:">
+<title>Page Not Found — OKS</title>
+<style>
+body{margin:0;font-family:Georgia,'Times New Roman',serif;color:#2a1a08;background:linear-gradient(180deg,#fdf6e3,#f7e9d0 45%,#f3e0b8);min-height:100vh}
+main{max-width:760px;margin:0 auto;padding:56px 18px 80px;text-align:center;animation:page-in .5s ease}
+.logo{width:104px;height:104px;object-fit:contain;border-radius:24px;background:#fff;padding:6px;box-shadow:0 14px 34px rgba(120,50,0,.22);animation:bob 4s ease-in-out infinite}
+.code{font-size:clamp(72px,16vw,128px);line-height:1;margin:18px 0 2px;font-weight:bold;
+background:linear-gradient(90deg,#b91c1c,#ea580c,#b8860b);-webkit-background-clip:text;background-clip:text;color:transparent}
+h1{font-weight:normal;font-size:clamp(26px,5vw,38px);margin:8px 0}
+p{color:#71604a;font-size:18px;line-height:1.6}
+.compass{width:76px;height:76px;margin:10px auto;color:#c2410c}
+.compass svg{width:100%;height:100%;overflow:visible}
+.compass .needle{transform-origin:12px 12px;animation:needle 3.2s ease-in-out infinite}
+@keyframes needle{0%,100%{transform:rotate(-24deg)}50%{transform:rotate(28deg)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes page-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:13px 22px;color:#fff;font-size:16px;
+text-decoration:none;background:linear-gradient(180deg,#ea580c,#c2410c);box-shadow:0 6px 16px rgba(194,65,12,.28);
+transition:transform .18s ease,filter .18s ease}
+.btn:hover{transform:translateY(-2px);filter:brightness(1.07)}
+.btn:active{transform:scale(.97)}
+.btn.secondary{background:#fffdf8;color:#c2410c;border:1px solid #c2410c;box-shadow:none}
+.ic{display:inline-flex;width:1.15em;height:1.15em}.ic svg{width:100%;height:100%;overflow:visible}
+.btn:hover .ic{transform:scale(1.15) rotate(-6deg)}.btn .ic{transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
+.timebar{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;color:#71604a;font-size:14px;margin-top:30px}
+.live-clock{display:inline-flex;gap:7px;align-items:center}
+footer{color:#71604a;text-align:center;padding:20px}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style></head>
+<body>
+<main>
+<img class="logo" data-cfg-logo alt="OKS logo">
+<div class="code">404</div>
+<div class="compass" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><g class="needle"><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></g><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></div>
+<h1>This page could not be found</h1>
+<p>The page you are looking for may have moved, or the link may be incorrect. Choose where you would like to go next.</p>
+<div class="actions">
+<a class="btn" data-page="index.html" href="index.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8"/><path d="M5.5 9.5V21h13V9.5M10 21v-6h4v6"/></svg></span>Home</a>
+<a class="btn secondary" data-page="customer.html" href="customer.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9.5h8M8 13h5"/></svg></span>Customer Login</a>
+<a class="btn secondary" data-page="admin.html" href="admin.html"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>Jeweller Login</a>
+<a class="btn secondary" data-cfg-demo href="tel:+917827201014"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg></span>Book a Demo</a>
+<a class="btn secondary" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg></span>Support</a>
+</div>
+<div class="timebar"><span class="live-clock" data-clock></span></div>
+</main>
+<footer><span data-cfg="footerText">OKS — Ofbuzz Kitty System</span></footer>
+<script>
+/* GitHub Pages serves this file for unknown paths at any depth, so relative
+   links alone can break. Derive the site base from the URL: on a project
+   site the first path segment is the repository name. */
+(function () {
+  var parts = location.pathname.split('/').filter(Boolean);
+  var known = ['index.html','customer.html','admin.html','ofbuzzadmin.html','404.html'];
+  var base = '';
+  if (parts.length && known.indexOf(parts[parts.length - 1]) === -1 && location.hostname.indexOf('github.io') > -1) {
+    base = '/' + parts[0] + '/';
+  } else if (parts.length > 1) {
+    base = '/' + parts.slice(0, -1).join('/') + '/';
+  }
+  document.querySelectorAll('[data-page]').forEach(function (a) {
+    if (base) a.href = base + a.dataset.page;
+  });
+  var css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = (base || '') + 'oks.css';
+  document.head.appendChild(css);
+  var js = document.createElement('script');
+  js.src = (base || '') + 'oks.js';
+  js.onload = function () { if (window.loadPublicConfig) loadPublicConfig(); };
+  document.body.appendChild(js);
+})();
+</script>
+</body></html>
