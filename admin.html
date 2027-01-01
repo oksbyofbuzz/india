@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src https:; frame-src blob:">
+<title>Jeweller Panel — OKS</title><link rel="stylesheet" href="oks.css"></head>
+<body>
+<div class="announce hidden" data-cfg-announcement></div>
+<header class="top"><div class="brandwrap"><img id="shopLogo" data-cfg-logo alt="Shop logo">
+<div class="brand" id="brand"><span data-cfg="brandName">OKS</span><small>Jeweller Panel</small></div></div>
+<nav><a href="index.html">Home</a>
+<button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
+<button type="button" class="small secondary" data-theme-toggle>Dark</button>
+<a href="#" id="logout" class="hidden">Logout</a></nav></header>
+<div id="statusBar" class="status-bar hidden" role="status" aria-live="polite"></div>
+<div class="timebar"><span class="live-clock" data-clock></span><span class="last-updated" id="lastUpdated"></span></div>
+<main>
+<section class="card" id="loginCard"><h2>Jeweller / Staff Login</h2>
+<p class="greeting" id="loginGreeting"></p>
+<form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
+<label>Password</label><input name="password" type="password" required autocomplete="current-password">
+<p><button type="submit">Login</button> <a class="btn secondary" href="index.html#signup">New Jeweller Signup</a></p></form>
+<p class="muted">Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a> ·
+Demo: <a data-cfg-demo href="tel:+917827201014"></a></p></section>
+
+<section id="panel" class="hidden">
+<div class="card"><p class="greeting" id="greeting"></p><p class="greeting-sub" id="greetingSub"></p></div>
+<div class="card" id="subBanner" style="margin-top:14px"></div>
+<div class="tabs" id="tabs"></div>
+<div id="tabBody"></div>
+</section>
+</main>
+<nav class="bottom-nav hidden" id="bottomNav"></nav>
+<footer><span data-cfg="footerText"></span></footer>
+<script src="oks.js"></script>
+<script>
+const TOKEN = 'oks_admin_token';
+let tenant = null, user = null, plans = [], groups = [], members = [], currentTab = 'Dashboard';
+const TABS = ['Dashboard','Plans','Groups','Members','Enroll','Payment Queue','Counter Deposit','Overdue','Lucky Draw','Referrals','Staff','Settlements','Export & Backup','Settings','Audit'];
+const BOTTOM = [['Dashboard','Home'],['Members','Members'],['Payment Queue','Queue'],['Enroll','Enroll'],['Settings','More']];
+$('loginGreeting').textContent = greeting('');
+loadPublicConfig().then(() => { if (tenant) renderSubBanner(); });
+$('loginForm').onsubmit = async (ev) => { ev.preventDefault();
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Logging in…');
+  try { const d = await api('login', formData(ev.target));
+    if (!d.tenant) { statusMsg('This is an OfBuzz super admin account. Please log in from ofbuzzadmin.html.'); return; }
+    sessionStorage.setItem(TOKEN, d.token); tenant = d.tenant; user = d.user; await openPanel();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+$('logout').onclick = async (ev) => { ev.preventDefault();
+  try { await api('logout', {}, TOKEN); } catch (e) {}
+  sessionStorage.removeItem(TOKEN); location.reload(); };
+async function openPanel() {
+  const me = await api('me', {}, TOKEN); tenant = me.tenant; user = me.user;
+  $('loginCard').classList.add('hidden'); $('panel').classList.remove('hidden');
+  $('logout').classList.remove('hidden');
+  $('bottomNav').classList.remove('hidden');
+  applyTenant(); renderSubBanner();
+  $('tabs').innerHTML = TABS.map(t => '<button type="button" data-tab="' + esc(t) + '">' + esc(t) + '</button>').join('');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => gotoTab(b.dataset.tab));
+  $('bottomNav').innerHTML = BOTTOM.map(x => '<button type="button" data-btab="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('');
+  document.querySelectorAll('#bottomNav button').forEach(b => b.onclick = () => gotoTab(b.dataset.btab));
+  await refreshLists(); gotoTab('Dashboard');
+}
+function applyTenant() { if (!tenant) return;
+  $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Jeweller Panel') + '</small>';
+  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) $('shopLogo').src = tenant.logoUrl;
+  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
+    document.documentElement.style.setProperty('--brand', tenant.color);
+    document.documentElement.style.setProperty('--brand2', tenant.color); }
+  $('greeting').textContent = greeting(tenant.ownerName || (user && user.name) || '');
+  $('greetingSub').textContent = tenant.name + (tenant.schemeName ? ' · ' + tenant.schemeName : '') +
+    (tenant.ratePurity || tenant.purity ? ' · ' + (tenant.ratePurity || tenant.purity) + 'kt' : '');
+}
+function gotoTab(tab) { currentTab = tab;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+  document.querySelectorAll('#bottomNav button').forEach(x => x.classList.toggle('active', x.dataset.btab === tab));
+  skeleton($('tabBody'), 3);
+  showTab(tab).catch(e => { $('tabBody').innerHTML = '<div class="card">' + emptyState(e.message) +
+    '<p style="text-align:center"><button type="button" class="secondary" onclick="gotoTab(currentTab)">Retry</button></p></div>'; });
+}
+function renderSubBanner() { if (!tenant) return;
+  const active = tenant.subscriptionStatus === 'active' && new Date(tenant.subscriptionExpiry) > new Date();
+  const amount = cfgPrice(), upi = cfgUpi();
+  const link = upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', amount, 'OKS subscription ' + tenant.slug);
+  $('subBanner').innerHTML = '<b>' + esc(tenant.name) + '</b> · Customer portal: <b>customer.html?shop=' + esc(tenant.slug) + '</b> ' +
+    '<button type="button" class="small secondary" id="copyPortal">Copy Link</button> · Subscription: ' +
+    badge(active ? 'active' : tenant.subscriptionStatus) +
+    (tenant.subscriptionExpiry ? ' till ' + esc(String(tenant.subscriptionExpiry).slice(0,10)) : '') +
+    (active ? '' : '<form id="subForm" style="margin-top:10px"><label>' + money(amount) +
+      ' subscription to the OfBuzz UPI <b>' + esc(upi) + '</b>, then submit the UTR and screenshot. The portal goes live after approval.</label>' +
+      '<p><a class="btn small" href="' + esc(link) + '">Pay via UPI App</a>' +
+      '<button type="button" class="small secondary" id="copySubUpi">Copy UPI</button>' +
+      '<button type="button" class="small secondary" id="copySubString">Copy Payment String</button></p>' +
+      '<div class="qr-text">' + esc(link) + '</div><div class="row">' +
+      '<div><label>UTR</label><input name="utr" placeholder="UTR" required></div>' +
+      '<div><label>Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf"></div></div>' +
+      '<p><button type="submit">Submit Subscription</button>' +
+      '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form>');
+  $('copyPortal').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+  const f = $('subForm');
+  if (f) { $('copySubUpi').onclick = () => copyText(upi, 'OfBuzz UPI copied');
+    $('copySubString').onclick = () => copyText(link, 'Payment string copied');
+    f.onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
+      try { const payload = { utr: ev.target.elements.utr.value.trim() };
+        const shot = ev.target.elements.screenshot.files[0];
+        if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
+        const d = await api('submitSubscription', payload, TOKEN);
+        statusMsg(d.message || 'Submitted. It will go live after OfBuzz approval.', 'ok');
+      } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); }; }
+  const r = $('retrySetup');
+  if (r) r.onclick = async () => { busy(r, true, 'Setting up…');
+    try { const d = await api('provisionRetry', {}, TOKEN); tenant = d.tenant; applyTenant(); renderSubBanner(); statusMsg('Data setup ready.', 'ok'); }
+    catch (e) { statusMsg(e.message, 'err'); } busy(r, false); };
+}
+async function refreshLists() {
+  try { plans = (await api('listPlans', { pageSize:200 }, TOKEN)).items || [];
+    groups = (await api('listGroups', { pageSize:200 }, TOKEN)).items || [];
+    members = (await api('listMembers', { pageSize:200 }, TOKEN)).items || [];
+  } catch (e) { plans = groups = members = []; }
+}
+function planOptions(sel) { return plans.map(p => '<option value="' + esc(p.id) + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.name) + '</option>').join(''); }
+function groupOptions(sel) { return '<option value="">— No group —</option>' + groups.map(g => '<option value="' + esc(g.id) + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name) + '</option>').join(''); }
+function memberOptions(sel) { return members.map(m => '<option value="' + esc(m.id) + '"' + (m.id === sel ? ' selected' : '') + '>' + esc(m.accountCode) + ' — ' + esc(m.name) + '</option>').join(''); }
+function field(label, name, type, required) {
+  return '<div><label>' + esc(label) + '</label><input name="' + esc(name) + '" type="' + esc(type || 'text') + '"' + (required ? ' required' : '') + '></div>'; }
+function selectField(label, name, options) {
+  return '<div><label>' + esc(label) + '</label><select name="' + esc(name) + '">' +
+    options.map(o => Array.isArray(o) ? '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'
+      : '<option value="' + esc(o) + '">' + esc(o) + '</option>').join('') + '</select></div>'; }
+function purityField(name) { return selectField('Gold Purity', name || 'purity',
+  [['22','22kt'],['24','24kt'],['18','18kt'],['custom','Custom (value neeche)']]) +
+  field('Custom Purity kt (only for custom)','customPurity','number'); }
+function resolvePurity(f) { const p = f.purity === 'custom' ? f.customPurity : f.purity;
+  delete f.customPurity; if (p) { f.purity = p; f.ratePurity = p; } return f; }
+
+async function showTab(tab) {
+  const body = $('tabBody');
+  if (tab === 'Dashboard') {
+    const d = await api('adminDashboard', {}, TOKEN); tenant = d.tenant; applyTenant(); renderSubBanner();
+    if (d.needsSubscription) { body.innerHTML = '<div class="card"><h3>Activate your subscription</h3><p class="muted">Submit the UTR above. The full panel opens once OfBuzz approves it.</p></div>'; return; }
+    const s = d.stats || {};
+    const cards = [['Members', s.members],['Active Members', s.activeMembers],['Pending Payments', s.pendingPayments],
+      ['Total Collected', money(s.totalCollected)],['This Month', money(s.collectedThisMonth)],
+      ['Booked Gold (g)', s.totalGrams],['Plans', s.plans],['Settlement Requests', s.settlementRequests]];
+    let chart = '';
+    const series = d.monthly || d.chart || s.monthly || null;
+    if (Array.isArray(series) && series.length) {
+      const max = Math.max(...series.map(x => num(x.amount || x.value || x.total)), 1);
+      chart = '<div class="card" style="margin-top:16px"><h3>Collection Chart</h3><div class="chart">' +
+        series.map(x => { const v = num(x.amount || x.value || x.total);
+          return '<div class="bar-wrap"><div class="bar-val">' + money(v) + '</div><div class="bar" style="height:' +
+            Math.max(3, v / max * 72) + '%"></div><div class="bar-label">' + esc(x.month || x.label || '') + '</div></div>'; }).join('') + '</div></div>';
+    } else {
+      const vals = [['Total Collected', num(s.totalCollected)],['This Month', num(s.collectedThisMonth)],
+        ['Members', num(s.members)],['Active', num(s.activeMembers)],['Pending', num(s.pendingPayments)]];
+      const max = Math.max(...vals.map(v => v[1]), 1);
+      chart = '<div class="card" style="margin-top:16px"><h3>Overview Chart</h3><div class="chart">' +
+        vals.map((v, i) => '<div class="bar-wrap"><div class="bar-val">' + esc(i < 2 ? money(v[1]) : v[1]) +
+          '</div><div class="bar' + (i % 2 ? ' goldbar' : '') + '" style="height:' + Math.max(3, v[1] / max * 72) +
+          '%"></div><div class="bar-label">' + esc(v[0]) + '</div></div>').join('') + '</div></div>';
+    }
+    body.innerHTML = '<div class="grid">' + cards.map(x =>
+      '<div class="card"><div class="muted">' + esc(x[0]) + '</div><div class="stat">' + esc(x[1] == null ? 0 : x[1]) + '</div></div>').join('') +
+      '</div>' + chart +
+      '<div class="card" style="margin-top:16px"><h3>Quick Actions</h3><p>' +
+      '<button type="button" data-go="Enroll">Enroll Member</button>' +
+      '<button type="button" class="secondary" data-go="Payment Queue">Payment Queue</button>' +
+      '<button type="button" class="secondary" data-go="Counter Deposit">Counter Deposit</button>' +
+      '<button type="button" class="secondary" data-go="Overdue">Overdue</button>' +
+      '<button type="button" class="secondary" data-go="Audit">Audit Log</button></p></div>';
+    body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => gotoTab(b.dataset.go));
+  }
+  else if (tab === 'Plans') {
+    await refreshLists(); let page = 1, query = '';
+    body.innerHTML = '<div class="card"><h3>Create / Edit Plan — fully customisable</h3>' +
+      '<p>' + Object.keys(PLAN_TEMPLATES).map(k => '<button type="button" class="secondary small" data-template="' + esc(k) + '">' + esc(PLAN_TEMPLATES[k].name) + '</button>').join('') + '</p>' +
+      '<form id="planForm"><input type="hidden" name="id"><div class="row">' +
+      field('Plan Name','name','text',true) + '<div><label>Group</label><select name="groupId">' + groupOptions() + '</select></div>' +
+      field('Pay Months (member dega)','payMonths','number') + field('Bonus Months (jeweller dega)','bonusMonths','number') +
+      selectField('Installment Type','installmentType',['fixed','flexible','minimum','multiple']) +
+      field('Installment Amount ₹','installmentAmount','number') + field('Minimum Amount ₹','minAmount','number') +
+      selectField('Bonus Type','bonusType',['installments','fixed','percentTotal','makingDiscount']) +
+      field('Bonus Value (% / ₹)','bonusValue','number') +
+      selectField('Gift','giftType',['none','amount','item']) + field('Gift Value ₹','giftValue','number') +
+      selectField('Lucky Draw','drawEnabled',[['false','No'],['true','Yes']]) +
+      selectField('Draw Type','drawType',['tiers','remainingPaid','halfAfterWin','fixedPrize','multiple']) +
+      field('Winner 1x Benefit ₹','win1','number') + field('Winner 2x Benefit ₹','win2','number') +
+      field('Winner 3x+ Benefit ₹','win3','number') + field('Non-Winner Benefit ₹','nonWinner','number') +
+      selectField('Repeat Win Allowed','repeatWin',[['true','Yes'],['false','No']]) +
+      field('Draw Cutoff Day','drawCutoffDay','number') + field('Batch Member Limit (0=unlimited)','batchLimit','number') +
+      selectField('Gold Rate Booking','rateMode',['everyPayment','maturity','average','lock']) +
+      purityField('purity') +
+      selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
+      field('Making Charge Discount %','makingDiscount','number') +
+      field('Missed Limit (plan band)','missedLimit','number') +
+      selectField('Early Exit','earlyExitRule',['noBenefit','fullBenefit','partialBenefit']) +
+      selectField('Redemption','redemptionType',['jewellery','jewelleryCoin','coin','any']) +
+      field('Redemption Window Days','redemptionWindowDays','number') +
+      selectField('Cash Refund','cashRefund',[['false','No'],['true','Yes']]) +
+      field('Late Rule','lateRule','text') + '</div>' +
+      '<label>Terms and Conditions (write your own terms)</label><textarea name="tnc"></textarea>' +
+      '<p><button type="submit">Save Plan</button><button type="button" class="secondary" id="planReset">New / Clear Form</button></p></form></div>' +
+      '<div class="card" style="margin-top:16px"><h3>Plans</h3><label>Search plans</label>' +
+      '<input id="planSearch" placeholder="Plan name"><div id="planList" style="margin-top:12px"></div></div>';
+    const renderPlans = () => {
+      const list = plans.filter(p => !query || String(p.name).toLowerCase().includes(query));
+      $('planList').innerHTML = table(['Name','Scheme','Amount','Purity','Draw','Rate Mode','Status','Action'],
+        pageSlice(list, page, 10).map(p => '<tr>' + td('Name','<b>' + esc(p.name) + '</b>') +
+          td('Scheme', esc(p.payMonths) + '+' + esc(p.bonusMonths)) + td('Amount', money(p.installmentAmount)) +
+          td('Purity', purityLabel(p) || '-') +
+          td('Draw', String(p.drawEnabled) === 'true' ? esc(p.drawType) : 'No') + td('Rate Mode', esc(p.rateMode)) +
+          td('Status', badge(p.status)) +
+          td('Action','<button type="button" class="small secondary" data-edit-plan="' + esc(p.id) + '">Edit</button>' +
+          '<button type="button" class="small secondary" data-plan-status="' + esc(p.id) + '">' + (p.status === 'active' ? 'Deactivate' : 'Activate') + '</button>' +
+          '<button type="button" class="small danger" data-plan-archive="' + esc(p.id) + '">Archive</button>') + '</tr>').join('')) +
+        pagerHtml('plans', page, list.length, 10);
+      bindPager('plans', (p) => { page = p; renderPlans(); });
+      document.querySelectorAll('[data-edit-plan]').forEach(b => b.onclick = () => {
+        const p = plans.find(x => x.id === b.dataset.editPlan); const f = $('planForm');
+        Object.keys(p).forEach(k => { if (f.elements[k]) f.elements[k].value = p[k]; });
+        if (p.ratePurity && f.elements.purity) f.elements.purity.value = ['22','24','18'].includes(String(p.ratePurity)) ? String(p.ratePurity) : 'custom';
+        if (f.elements.customPurity) f.elements.customPurity.value = p.purity || p.ratePurity || '';
+        window.scrollTo(0, 0); statusMsg('Plan loaded for editing: ' + p.name); });
+      document.querySelectorAll('[data-plan-status]').forEach(b => b.onclick = async () => {
+        const p = plans.find(x => x.id === b.dataset.planStatus);
+        try { await api('planStatus', { id:p.id, status: p.status === 'active' ? 'inactive' : 'active' }, TOKEN); gotoTab('Plans'); }
+        catch (e) { statusMsg(e.message, 'err'); } });
+      document.querySelectorAll('[data-plan-archive]').forEach(b => b.onclick = async () => {
+        const r = await askModal('Archive this plan?', 'The plan will close for new enrollments.', { yes:'Archive', danger:true });
+        if (!r.ok) return;
+        try { await api('planStatus', { id: b.dataset.planArchive, status:'archived' }, TOKEN); gotoTab('Plans'); }
+        catch (e) { statusMsg(e.message, 'err'); } });
+    };
+    renderPlans();
+    $('planSearch').oninput = (e) => { query = e.target.value.toLowerCase(); page = 1; renderPlans(); };
+    document.querySelectorAll('[data-template]').forEach(b => b.onclick = () => {
+      const t = PLAN_TEMPLATES[b.dataset.template]; const f = $('planForm');
+      Object.keys(t).forEach(k => { if (f.elements[k]) f.elements[k].value = t[k]; });
+      statusMsg(t.name + ' template loaded. Adjust the numbers to your scheme.'); });
+    $('planReset').onclick = () => { $('planForm').reset(); $('planForm').elements.id.value = ''; statusMsg('Form cleared — create a new plan.'); };
+    $('planForm').onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
+      try { await api('savePlan', resolvePurity(formData(ev.target)), TOKEN); statusMsg('Plan saved.', 'ok'); gotoTab('Plans'); }
+      catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+  }
+  else if (tab === 'Groups') {
+    await refreshLists(); let page = 1, query = '';
+    body.innerHTML = '<div class="card"><h3>Create Group</h3><form id="groupForm"><div class="row">' +
+      field('Group Name','name','text',true) + field('Group Number','number','number') + field('Notes','notes','text') +
+      '</div><button type="submit">Create Group</button></form></div>' +
+      '<div class="card" style="margin-top:16px"><h3>Groups</h3><label>Search groups</label>' +
+      '<input id="groupSearch" placeholder="Group name"><div id="groupList" style="margin-top:12px"></div></div>';
+    const renderGroups = () => {
+      const list = groups.filter(g => !query || String(g.name).toLowerCase().includes(query));
+      $('groupList').innerHTML = table(['Name','Number','Status','Action'],
+        pageSlice(list, page, 10).map(g => '<tr>' + td('Name','<b>' + esc(g.name) + '</b>') + td('Number', esc(g.number)) +
+          td('Status', badge(g.status)) +
+          td('Action','<button type="button" class="small secondary" data-group-status="' + esc(g.id) + '">' + (g.status === 'active' ? 'Deactivate' : 'Activate') + '</button>' +
+          '<button type="button" class="small danger" data-group-archive="' + esc(g.id) + '">Archive</button>') + '</tr>').join('')) +
+        pagerHtml('groups', page, list.length, 10);
+      bindPager('groups', (p) => { page = p; renderGroups(); });
+      document.querySelectorAll('[data-group-status],[data-group-archive]').forEach(b => b.onclick = async () => {
+        const id = b.dataset.groupStatus || b.dataset.groupArchive;
+        const g = groups.find(x => x.id === id);
+        if (b.dataset.groupArchive) { const r = await askModal('Archive this group?', g.name, { yes:'Archive', danger:true }); if (!r.ok) return; }
+        try { await api('saveGroup', { id, name:g.name, number:g.number, notes:g.notes,
+          status: b.dataset.groupArchive ? 'archived' : (g.status === 'active' ? 'inactive' : 'active') }, TOKEN); gotoTab('Groups'); }
+        catch (e) { statusMsg(e.message, 'err'); } });
+    };
+    renderGroups();
+    $('groupSearch').oninput = (e) => { query = e.target.value.toLowerCase(); page = 1; renderGroups(); };
+    $('groupForm').onsubmit = async (ev) => { ev.preventDefault();
+      try { await api('saveGroup', formData(ev.target), TOKEN); statusMsg('Group created.', 'ok'); gotoTab('Groups'); }
+      catch (e) { statusMsg(e.message, 'err'); } };
+  }
+  else if (tab === 'Members') {
+    let page = 1, all = [];
+    body.innerHTML = '<div class="card"><h3>Members</h3><div class="searchbar"><div><label>Search</label>' +
+      '<input id="memberSearch" placeholder="Name / phone / account code"></div>' +
+      '<button type="button" class="secondary" id="memberRefresh">Refresh</button></div>' +
+      '<div id="memberList" style="margin-top:12px"></div></div>';
+    const render = () => {
+      $('memberList').innerHTML = table(['Account','Name','Phone','Amount','Status','Action'],
+        pageSlice(all, page, 10).map(m => '<tr>' + td('Account', esc(m.accountCode)) + td('Name','<b>' + esc(m.name) + '</b>') +
+          td('Phone', esc(m.phone)) + td('Amount', money(m.monthlyAmount)) + td('Status', badge(m.status)) +
+          td('Action','<button type="button" class="small secondary" data-detail="' + esc(m.id) + '">Passbook</button>' +
+          '<button type="button" class="small secondary" data-edit-member="' + esc(m.id) + '">Edit</button>' +
+          '<button type="button" class="small danger" data-del-member="' + esc(m.id) + '">Delete</button>') + '</tr>').join('')) +
+        pagerHtml('members', page, all.length, 10);
+      bindPager('members', (p) => { page = p; render(); });
+      document.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => memberDetail(b.dataset.detail));
+      document.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(b.dataset.editMember));
+      document.querySelectorAll('[data-del-member]').forEach(b => b.onclick = async () => {
+        const m = all.find(x => x.id === b.dataset.delMember);
+        const r = await askModal('Delete this member?', (m ? m.name + ' · ' + m.accountCode : ''), { yes:'Delete', danger:true });
+        if (!r.ok) return;
+        try { await api('deleteMember', { id: b.dataset.delMember }, TOKEN); statusMsg('Member deleted.', 'ok'); load(); }
+        catch (e) { statusMsg(e.message, 'err'); } });
+    };
+    const load = async () => { skeleton($('memberList'), 3);
+      try { const d = await api('listMembers', { pageSize:500, search: $('memberSearch').value }, TOKEN);
+        all = d.items || []; members = all; page = 1; render(); }
+      catch (e) { $('memberList').innerHTML = emptyState(e.message); } };
+    let deb; $('memberSearch').oninput = () => { clearTimeout(deb); deb = setTimeout(load, 350); };
+    $('memberRefresh').onclick = load; load();
+  }
+  else if (tab === 'Enroll') {
+    await refreshLists();
+    body.innerHTML = '<div class="card"><h3>Enroll New Member</h3><form id="enrollForm"><div class="row">' +
+      field('Member Name','name','text',true) + field('Mobile','phone','tel',true) + field('Email (for OTP)','email','email',true) +
+      '<div><label>Plan</label><select name="planId">' + planOptions() + '</select></div>' +
+      '<div><label>Group</label><select name="groupId">' + groupOptions() + '</select></div>' +
+      field('Monthly Amount ₹','monthlyAmount','number') + field('Units','units','number') +
+      field('Joining Date','joinDate','date') + field('Locked Rate (rate-lock plan)','lockedRate','number') +
+      field('Nominee Name','nomineeName','text') + field('Nominee ID','nomineeId','text') +
+      field('Referral Code','referralCode','text') + '</div>' +
+      '<div class="row"><div><label>Member Photo</label><input type="file" name="photo" accept="image/*"></div>' +
+      '<div><label>ID Document</label><input type="file" name="doc" accept="image/*,application/pdf"></div>' +
+      '<div><label>Nominee Document</label><input type="file" name="nomineeDoc" accept="image/*,application/pdf"></div></div>' +
+      '<button type="submit">Enroll Member</button></form><div id="enrollResult"></div></div>';
+    if (!plans.length) statusMsg('Create a plan in the Plans tab first, then enroll members.');
+    $('enrollForm').onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Enrolling…');
+      try { const f = formData(ev.target);
+        for (const [input, prefix] of [['photo','photo'],['doc','doc'],['nomineeDoc','nomineeDoc']]) {
+          const file = ev.target.querySelector('[name=' + input + ']').files[0];
+          if (file) Object.assign(f, prefixedPayload(prefix, await filePayload(file))); }
+        const d = await api('enrollMember', f, TOKEN);
+        $('enrollResult').innerHTML = '<p>Enrolled: <b>' + esc(d.member.accountCode) + ' — ' + esc(d.member.name) + '</b></p>' +
+          '<p class="muted">Customer portal: <b>customer.html?shop=' + esc(tenant.slug) + '</b></p>' +
+          '<button type="button" class="secondary" id="printEnroll">Print Enrollment Form</button>' +
+          '<button type="button" class="secondary" id="copyPortal2">Copy Portal Link</button>';
+        $('printEnroll').onclick = () => window.print();
+        $('copyPortal2').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+        statusMsg('Member enrolled.', 'ok');
+      } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+  }
+  else if (tab === 'Payment Queue') {
+    let page = 1, query = '', statusFilter = '';
+    const d = await api('queue', { pageSize:500 }, TOKEN);
+    const all = d.items || [];
+    body.innerHTML = '<div class="card"><h3>Payment Verification Queue</h3>' +
+      '<p class="muted">Set the rate and Review first, then Approve. Grams are calculated from purity and rate.</p>' +
+      '<div class="row"><div><label>Search</label><input id="queueSearch" placeholder="Member / UTR / account"></div>' +
+      '<div><label>Status</label><select id="queueStatus"><option value="">All</option><option>pending</option>' +
+      '<option>reviewed</option><option>approved</option><option>rejected</option></select></div></div>' +
+      '<div id="queueList" style="margin-top:12px"></div></div>';
+    const render = () => {
+      const list = all.filter(t => (!statusFilter || t.status === statusFilter) &&
+        (!query || JSON.stringify(t).toLowerCase().includes(query)));
+      $('queueList').innerHTML = table(['Member','Month','Amount','UTR','Screenshot','Purity','Status','Rate','Action'],
+        pageSlice(list, page, 10).map(t => '<tr>' + td('Member','<b>' + esc(t.memberName) + '</b><br>' + esc(t.accountCode)) +
+          td('Month', esc(t.month)) + td('Amount', money(t.amount)) + td('UTR', esc(t.utr)) +
+          td('Screenshot', t.screenshotUrl ? '<button type="button" class="small secondary" data-file="' + esc(t.screenshotUrl) + '">View</button>' : '-') +
+          td('Purity', purityLabel(t) || purityLabel(tenant) || '-') + td('Status', badge(t.status)) +
+          td('Rate','<input type="number" id="rate-' + esc(t.id) + '" value="' + esc(t.rateApplied || '') + '" style="width:110px" placeholder="Rate">') +
+          td('Action','<button type="button" class="small secondary" data-review="' + esc(t.id) + '">Set Rate</button>' +
+          '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
+          '<button type="button" class="small secondary" data-edit-tx="' + esc(t.id) + '">Edit</button>' +
+          '<button type="button" class="small danger" data-reject="' + esc(t.id) + '">Reject</button>') + '</tr>').join('')) +
+        pagerHtml('queue', page, list.length, 10);
+      bindPager('queue', (p) => { page = p; render(); }); bindQueue(all);
+    };
+    render();
+    $('queueSearch').oninput = (e) => { query = e.target.value.toLowerCase(); page = 1; render(); };
+    $('queueStatus').onchange = (e) => { statusFilter = e.target.value; page = 1; render(); };
+  }
+  else if (tab === 'Counter Deposit') {
+    await refreshLists();
+    body.innerHTML = '<div class="card"><h3>Counter Deposit (Cash / Shop Payment)</h3><form id="counterForm"><div class="row">' +
+      '<div><label>Member</label><select name="memberId">' + memberOptions() + '</select></div>' +
+      field('Month No.','month','number',true) + field('Amount ₹','amount','number',true) +
+      field('Gold Rate','rate','number') + purityField('purity') +
+      selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
+      field('UTR (optional)','utr','text') +
+      '</div><button type="submit">Post Deposit</button></form></div>';
+    $('counterForm').onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Posting…');
+      try { await api('counterDeposit', resolvePurity(formData(ev.target)), TOKEN); statusMsg('Deposit posted.', 'ok'); ev.target.reset(); }
+      catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+  }
+  else if (tab === 'Overdue') {
+    let page = 1, query = '';
+    const d = await api('overdue', { pageSize:500 }, TOKEN); const all = d.items || [];
+    body.innerHTML = '<div class="card"><h3>Overdue Register</h3><label>Search</label>' +
+      '<input id="overdueSearch" placeholder="Name / phone / account"><div id="overdueList" style="margin-top:12px"></div>' +
+      '<p><button type="button" class="secondary" id="overdueCsv">Download Overdue CSV</button></p></div>';
+    const render = () => { const list = all.filter(x => !query || JSON.stringify(x).toLowerCase().includes(query));
+      $('overdueList').innerHTML = table(['Account','Name','Phone','Plan','Due','Paid','Overdue Amount'],
+        pageSlice(list, page, 10).map(x => '<tr>' + td('Account', esc(x.member.accountCode)) + td('Name','<b>' + esc(x.member.name) + '</b>') +
+          td('Phone', esc(x.member.phone)) + td('Plan', esc(x.planName)) + td('Due', esc(x.dueInstallments)) +
+          td('Paid', esc(x.paidInstallments)) + td('Overdue Amount', money(x.overdueAmount)) + '</tr>').join('')) +
+        pagerHtml('overdue', page, list.length, 10);
+      bindPager('overdue', (p) => { page = p; render(); }); };
+    render();
+    $('overdueSearch').oninput = (e) => { query = e.target.value.toLowerCase(); page = 1; render(); };
+    $('overdueCsv').onclick = () => { download('overdue.csv',
+      'Account,Name,Phone,Plan,Due,Paid,OverdueAmount\n' + all.map(x =>
+        [x.member.accountCode, x.member.name, x.member.phone, x.planName, x.dueInstallments, x.paidInstallments, x.overdueAmount]
+        .map(v => '"' + String(v == null ? '' : v).replace(/"/g,'""') + '"').join(',')).join('\n'));
+      statusMsg('Overdue CSV downloaded.', 'ok'); };
+  }
+  else if (tab === 'Lucky Draw') {
+    await refreshLists();
+    body.innerHTML = '<div class="card"><h3>Record Lucky Draw Win</h3><p class="muted">The draw is held at the shop; record only the result here, with its month and date.</p>' +
+      '<form id="winForm"><div class="row"><div><label>Member</label><select name="memberId">' + memberOptions() + '</select></div>' +
+      field('Win Month (YYYY-MM)','winMonth','text') + field('Win Date','winDate','date') +
+      field('Prize Amount ₹','prizeAmount','number') + field('Note','note','text') +
+      '</div><button type="submit">Record Win</button></form></div>';
+    $('winForm').onsubmit = async (ev) => { ev.preventDefault();
+      try { const d = await api('saveWin', formData(ev.target), TOKEN);
+        statusMsg('Win recorded. Total wins: ' + d.winCount, 'ok'); ev.target.reset(); }
+      catch (e) { statusMsg(e.message, 'err'); } };
+  }
+  else if (tab === 'Referrals') {
+    const d = await api('listReferrals', { pageSize:500 }, TOKEN); const all = d.items || []; let page = 1;
+    body.innerHTML = '<div class="card"><h3>Staff Referrals</h3><form id="refForm"><div class="row">' +
+      field('Staff Name','staffName','text',true) + field('Referral Code','code','text',true) +
+      '</div><button type="submit">Add Referral</button></form><div id="refList"></div></div>';
+    const render = () => { $('refList').innerHTML = table(['Staff','Code','Enrollments','Status','Action'],
+      pageSlice(all, page, 10).map(r => '<tr>' + td('Staff','<b>' + esc(r.staffName) + '</b>') + td('Code', esc(r.code)) +
+        td('Enrollments', esc(r.enrollments)) + td('Status', badge(r.status)) +
+        td('Action','<button type="button" class="small secondary" data-ref-toggle="' + esc(r.id) + '">' + (r.status === 'active' ? 'Deactivate' : 'Activate') + '</button>') + '</tr>').join('')) +
+      pagerHtml('refs', page, all.length, 10);
+      bindPager('refs', (p) => { page = p; render(); });
+      document.querySelectorAll('[data-ref-toggle]').forEach(b => b.onclick = async () => {
+        const r = all.find(x => x.id === b.dataset.refToggle);
+        try { await api('saveReferral', { id:r.id, staffName:r.staffName, code:r.code, status: r.status === 'active' ? 'inactive' : 'active' }, TOKEN); gotoTab('Referrals'); }
+        catch (e) { statusMsg(e.message, 'err'); } }); };
+    render();
+    $('refForm').onsubmit = async (ev) => { ev.preventDefault();
+      try { await api('saveReferral', formData(ev.target), TOKEN); statusMsg('Referral added.', 'ok'); gotoTab('Referrals'); }
+      catch (e) { statusMsg(e.message, 'err'); } };
+  }
+  else if (tab === 'Staff') {
+    const d = await api('listStaff', { pageSize:500 }, TOKEN); const all = d.items || []; let page = 1;
+    const perms = ['members','plans','approve','finalApprove','settlements','referrals','export','edit'];
+    body.innerHTML = '<div class="card"><h3>Staff Users & Permissions</h3><form id="staffForm"><div class="row">' +
+      field('Staff Name','name','text',true) + field('Email','email','email',true) + field('Password','password','password',true) +
+      '</div><p>' + perms.map(p => '<label style="display:inline-block;margin-right:14px"><input type="checkbox" name="perm_' + p + '" style="width:auto"> ' + p + '</label>').join('') + '</p>' +
+      '<button type="submit">Add Staff</button></form><div id="staffList"></div></div>';
+    const render = () => { $('staffList').innerHTML = table(['Name','Email','Role','Permissions','Status'],
+      pageSlice(all, page, 10).map(u => '<tr>' + td('Name','<b>' + esc(u.name) + '</b>') + td('Email', esc(u.email)) +
+        td('Role', esc(u.role)) + td('Permissions', esc(u.permissions)) + td('Status', badge(u.status)) + '</tr>').join('')) +
+      pagerHtml('staff', page, all.length, 10);
+      bindPager('staff', (p) => { page = p; render(); }); };
+    render();
+    $('staffForm').onsubmit = async (ev) => { ev.preventDefault();
+      try { const f = formData(ev.target); const permissions = {};
+        perms.forEach(p => { if (f['perm_' + p]) permissions[p] = true; delete f['perm_' + p]; });
+        await api('saveStaff', { ...f, permissions }, TOKEN); statusMsg('Staff added.', 'ok'); gotoTab('Staff'); }
+      catch (e) { statusMsg(e.message, 'err'); } };
+  }
+  else if (tab === 'Settlements') {
+    await refreshLists();
+    const req = await api('settlementRequests', { pageSize:500 }, TOKEN);
+    const hist = await api('settlementHistory', { pageSize:500 }, TOKEN);
+    let rPage = 1, hPage = 1;
+    body.innerHTML = '<div class="card"><h3>Process Settlement / Early Closure</h3><form id="settleForm"><div class="row">' +
+      '<div><label>Member</label><select name="memberId">' + memberOptions() + '</select></div>' +
+      selectField('Type','type',['maturity','early']) + field('Gold Rate','rate','number') +
+      purityField('purity') + selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
+      field('Settled Grams (blank = full)','settledGrams','number') + field('Remarks','remarks','text') +
+      '</div><button type="submit">Process Settlement</button></form><div id="settleResult"></div></div>' +
+      '<div class="card" style="margin-top:16px"><h3>Customer Requests</h3><div id="reqList"></div></div>' +
+      '<div class="card" style="margin-top:16px"><h3>Settlement History</h3><div id="histList"></div></div>';
+    const renderReq = () => { const all = req.items || [];
+      $('reqList').innerHTML = table(['Account','Name','Note','Status','Date'],
+        pageSlice(all, rPage, 10).map(r => '<tr>' + td('Account', esc(r.accountCode)) + td('Name','<b>' + esc(r.memberName) + '</b>') +
+          td('Note', esc(r.note)) + td('Status', badge(r.status)) + td('Date', esc(String(r.createdAt || '').slice(0,10))) + '</tr>').join('')) +
+        pagerHtml('reqs', rPage, all.length, 10);
+      bindPager('reqs', (p) => { rPage = p; renderReq(); }); };
+    const renderHist = () => { const all = hist.items || [];
+      $('histList').innerHTML = table(['Account','Name','Type','Paid','Benefit','Total','Grams','Purity','Date'],
+        pageSlice(all, hPage, 10).map(r => '<tr>' + td('Account', esc(r.accountCode)) + td('Name','<b>' + esc(r.memberName) + '</b>') +
+          td('Type', esc(r.type)) + td('Paid', money(r.paidAmount)) + td('Benefit', money(r.benefitAmount)) +
+          td('Total', money(r.totalValue)) + td('Grams', esc(r.grams)) + td('Purity', purityLabel(r) || '-') +
+          td('Date', esc(String(r.createdAt || '').slice(0,10))) + '</tr>').join('')) +
+        pagerHtml('hist', hPage, all.length, 10);
+      bindPager('hist', (p) => { hPage = p; renderHist(); }); };
+    renderReq(); renderHist();
+    $('settleForm').onsubmit = async (ev) => { ev.preventDefault();
+      const r = await askModal('Process this settlement?', 'The member account will be updated as per the settlement.', { yes:'Process Settlement' });
+      if (!r.ok) return;
+      try { const f = resolvePurity(formData(ev.target)); if (!f.settledGrams) delete f.settledGrams;
+        const d = await api('processSettlement', f, TOKEN);
+        $('settleResult').innerHTML = '<p>Settlement done: <b>' + esc(d.settlement.grams) + ' g</b>, total value <b>' + money(d.settlement.totalValue) + '</b></p>' +
+          '<button type="button" class="secondary" id="printSettle">Print Settlement</button>';
+        $('printSettle').onclick = () => window.print();
+        statusMsg('Settlement processed.', 'ok');
+      } catch (e) { statusMsg(e.message, 'err'); } };
+  }
+  else if (tab === 'Export & Backup') {
+    body.innerHTML = '<div class="card"><h3>Export Data</h3>' +
+      '<label>Format</label><select id="exportFormat"><option value="csv">CSV (opens in Excel)</option>' +
+      '<option value="json">JSON</option></select><p>' +
+      ['members','payments','plans','groups','settlements','wins','referrals'].map(k =>
+        '<button type="button" class="secondary" data-export="' + k + '">' + k + '</button>').join('') + '</p>' +
+      '<h3>Email Full Backup</h3><form id="backupForm"><label>Backup Email</label>' +
+      '<input name="email" type="email" placeholder="owner@gmail.com">' +
+      '<button type="submit">Email Backup</button></form></div>';
+    document.querySelectorAll('[data-export]').forEach(b => b.onclick = async () => {
+      busy(b, true, 'Exporting…');
+      try { const format = $('exportFormat').value;
+        const d = await api('exportData', { kind: b.dataset.export, format }, TOKEN);
+        downloadExport(d, 'oks-' + b.dataset.export); statusMsg(b.dataset.export + ' export downloaded (' + format + ').', 'ok');
+      } catch (e) { statusMsg(e.message, 'err'); } busy(b, false); });
+    $('backupForm').onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Sending…');
+      try { await api('backupEmail', formData(ev.target), TOKEN); statusMsg('Backup email sent.', 'ok'); }
+      catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+  }
+  else if (tab === 'Settings') {
+    body.innerHTML = '<div class="card"><h3>Branding & Settings</h3><form id="brandForm"><div class="row">' +
+      field('Jewellery Name','name','text') + field('Owner Name','ownerName','text') +
+      field('Scheme Name','schemeName','text') + field('Logo Image URL','logoUrl','url') +
+      '<div><label>Logo Upload (instead of a URL)</label><input type="file" name="logo" accept="image/*"></div>' +
+      field('Brand Colour','color','color') + field('Your UPI ID','upiId','text') +
+      field('Payee Name','payeeName','text') + field('Bank Name','bankName','text') +
+      field('Support Phone','supportPhone','tel') + field('WhatsApp','whatsapp','tel') +
+      field('Mobile','phone','tel') + field('Address','address','text') +
+      field('City','city','text') + field('State','state','text') + field('Pincode','pincode','text') +
+      field('GST','gst','text') + field('PAN','pan','text') +
+      purityField('purity') + selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
+      '</div><button type="submit">Save Settings</button></form>' +
+      '<p class="muted">Customer portal link: <b>customer.html?shop=' + esc(tenant.slug) + '</b> ' +
+      '<button type="button" class="small secondary" id="copyPortal3">Copy Link</button></p></div>';
+    const f = $('brandForm');
+    ['name','ownerName','schemeName','logoUrl','color','upiId','payeeName','bankName','supportPhone','whatsapp','phone',
+     'address','city','state','pincode','gst','pan','rateUnit'].forEach(k => { if (f.elements[k]) f.elements[k].value = tenant[k] || ''; });
+    const pur = String(tenant.ratePurity || tenant.purity || '22');
+    f.elements.purity.value = ['22','24','18'].includes(pur) ? pur : 'custom';
+    f.elements.customPurity.value = pur;
+    $('copyPortal3').onclick = () => copyText('customer.html?shop=' + tenant.slug, 'Portal link copied');
+    f.onsubmit = async (ev) => { ev.preventDefault();
+      const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
+      try { const data = resolvePurity(formData(ev.target)); delete data.logo;
+        data.ratePurity = data.purity;
+        const logoFile = ev.target.elements.logo.files[0];
+        if (logoFile) { const p = await filePayload(logoFile); Object.assign(data, prefixedPayload('logo', p), p); }
+        const d = await api('updateBranding', data, TOKEN); tenant = d.tenant;
+        applyTenant(); renderSubBanner(); statusMsg('Settings saved.', 'ok');
+      } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+  }
+  else if (tab === 'Audit') {
+    let page = 1, query = '';
+    const d = await api('auditList', { pageSize:500 }, TOKEN); const all = d.items || [];
+    body.innerHTML = '<div class="card"><h3>Audit Log</h3><label>Search</label>' +
+      '<input id="auditSearch" placeholder="Actor / action / details"><div id="auditList" style="margin-top:12px"></div></div>';
+    const render = () => { const list = all.filter(a => !query || JSON.stringify(a).toLowerCase().includes(query));
+      $('auditList').innerHTML = table(['Date','Actor','Action','Details'],
+        pageSlice(list, page, 15).map(a => '<tr>' + td('Date', esc(String(a.createdAt || '').slice(0,19).replace('T',' '))) +
+          td('Actor', esc(a.actor)) + td('Action', esc(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
+        pagerHtml('audit', page, list.length, 15);
+      bindPager('audit', (p) => { page = p; render(); }); };
+    render();
+    $('auditSearch').oninput = (e) => { query = e.target.value.toLowerCase(); page = 1; render(); };
+  }
+}
+function bindQueue(all) {
+  document.querySelectorAll('[data-file]').forEach(b => b.onclick = () => openStoredFile(b.dataset.file, TOKEN));
+  document.querySelectorAll('[data-review]').forEach(b => b.onclick = async () => {
+    const rate = $('rate-' + b.dataset.review).value;
+    if (!rate) { statusMsg('Enter the gold rate first, then tap Set Rate.'); return; }
+    try { const d = await api('reviewTx', { id: b.dataset.review, rate }, TOKEN);
+      statusMsg('Rate set. Booked grams: ' + d.bookedGrams, 'ok'); gotoTab('Payment Queue'); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {
+    try { const d = await api('approveTx', { id: b.dataset.approve, rate: $('rate-' + b.dataset.approve).value }, TOKEN);
+      statusMsg('Approved. Booked grams: ' + d.bookedGrams, 'ok'); gotoTab('Payment Queue'); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-reject]').forEach(b => b.onclick = async () => {
+    const r = await askModal('Reject this payment?', 'The member will need to send correct proof again.', { yes:'Reject', danger:true });
+    if (!r.ok) return;
+    try { await api('rejectTx', { id: b.dataset.reject }, TOKEN); statusMsg('Payment rejected.'); gotoTab('Payment Queue'); }
+    catch (e) { statusMsg(e.message, 'err'); } });
+  document.querySelectorAll('[data-edit-tx]').forEach(b => b.onclick = () => {
+    const t = (all || []).find(x => x.id === b.dataset.editTx); if (!t) return;
+    const box = showModal('<h3>Edit Payment — ' + esc(t.accountCode || '') + '</h3><form id="editTxForm"><div class="row">' +
+      field('Amount ₹','amount','number') + field('Month No.','month','number') + field('Gold Rate','rate','number') +
+      selectField('Status','status',['pending','reviewed','approved','rejected']) + '</div>' +
+      '<p><button type="submit">Save Payment</button><button type="button" class="secondary" onclick="hideModal()">Cancel</button></p></form>');
+    const f = box.querySelector('#editTxForm');
+    f.elements.amount.value = t.amount || ''; f.elements.month.value = t.month || '';
+    f.elements.rate.value = t.rateApplied || ''; f.elements.status.value = t.status || 'pending';
+    f.onsubmit = async (ev) => { ev.preventDefault();
+      try { await api('editTx', { id: t.id, ...formData(ev.target) }, TOKEN);
+        hideModal(); statusMsg('Payment updated.', 'ok'); gotoTab('Payment Queue'); }
+      catch (e) { statusMsg(e.message, 'err'); } };
+  });
+}
+async function memberDetail(id) {
+  try { const d = await api('memberDetail', { id }, TOKEN); const pb = d.passbook;
+    const wins = pb.stats.wins || [];
+    const box = showModal('<h3>' + esc(pb.member.name) + ' · ' + esc(pb.member.accountCode) + '</h3>' +
+      '<p>Paid: <b>' + money(pb.stats.paidAmount) + '</b> (' + esc(pb.stats.paidCount) + ') · Grams: <b>' + esc(pb.stats.bookedGrams) +
+      ' g</b>' + (purityLabel(pb.plan || tenant) ? ' (' + purityLabel(pb.plan || tenant) + ')' : '') +
+      ' · Wins: <b>' + esc(pb.stats.winCount) + '</b> · Maturity: <b>' + money(pb.totalMaturityValue) + '</b></p>' +
+      table(['Month','Amount','UTR','Rate','Purity','Grams','Status'], (pb.stats.transactions || []).map(t =>
+        '<tr>' + td('Month', esc(t.month)) + td('Amount', money(t.amount)) + td('UTR', esc(t.utr)) +
+        td('Rate', esc(t.rateApplied || '-')) + td('Purity', purityLabel(t) || '-') +
+        td('Grams', esc(t.bookedGrams || '-')) + td('Status', badge(t.status)) + '</tr>').join('')) +
+      (wins.length ? '<h4>Lucky Draw Wins</h4>' + table(['Month','Date','Prize','Action'], wins.map(w =>
+        '<tr>' + td('Month', esc(w.winMonth)) + td('Date', esc(w.winDate)) + td('Prize', money(w.prizeAmount)) +
+        td('Action','<button type="button" class="small danger" data-del-win="' + esc(w.id) + '">Delete Win</button>') + '</tr>').join('')) : '') +
+      '<p>' + (pb.member.photoUrl ? '<button type="button" class="secondary" data-mfile="' + esc(pb.member.photoUrl) + '">Photo</button>' : '') +
+      (pb.member.docUrl ? '<button type="button" class="secondary" data-mfile="' + esc(pb.member.docUrl) + '">ID Document</button>' : '') +
+      (pb.member.nomineeDocUrl ? '<button type="button" class="secondary" data-mfile="' + esc(pb.member.nomineeDocUrl) + '">Nominee Document</button>' : '') +
+      '<button type="button" class="secondary" id="printPassbook">Print Passbook</button>' +
+      '<button type="button" onclick="hideModal()">Close</button></p>');
+    box.querySelectorAll('[data-mfile]').forEach(b => b.onclick = () => openStoredFile(b.dataset.mfile, TOKEN));
+    box.querySelector('#printPassbook').onclick = () => window.print();
+    box.querySelectorAll('[data-del-win]').forEach(b => b.onclick = async () => {
+      const r = await askModal('Delete this win record?', 'This lucky draw win record will be removed.', { yes:'Delete Win', danger:true });
+      if (!r.ok) return;
+      try { await api('deleteWin', { id: b.dataset.delWin }, TOKEN); hideModal(); statusMsg('Win deleted.', 'ok'); }
+      catch (e) { statusMsg(e.message, 'err'); } });
+  } catch (e) { statusMsg(e.message, 'err'); }
+}
+function editMember(id) {
+  const m = members.find(x => x.id === id); if (!m) { statusMsg('Please refresh the member list and try again.'); return; }
+  const box = showModal('<h3>Edit Member — ' + esc(m.accountCode) + '</h3><form id="editMemberForm"><div class="row">' +
+    field('Name','name','text') + field('Phone','phone','tel') + field('Email','email','email') +
+    field('Monthly Amount','monthlyAmount','number') + field('Nominee Name','nomineeName','text') +
+    selectField('Status','status',['active','inactive','settled','closed-early']) + '</div>' +
+    '<label><input type="checkbox" name="resetMpin" style="width:auto"> Reset MPIN (customer sets a new one with email OTP)</label>' +
+    '<p><button type="submit">Save</button><button type="button" class="secondary" onclick="hideModal()">Cancel</button></p></form>');
+  const f = box.querySelector('#editMemberForm');
+  ['name','phone','email','monthlyAmount','nomineeName','status'].forEach(k => { if (f.elements[k]) f.elements[k].value = m[k] || ''; });
+  f.onsubmit = async (ev) => { ev.preventDefault();
+    try { const data = formData(ev.target); data.id = id; data.resetMpin = !!data.resetMpin;
+      await api('editMember', data, TOKEN); hideModal(); statusMsg('Member updated.', 'ok'); gotoTab('Members'); }
+    catch (e) { statusMsg(e.message, 'err'); } };
+}
+if (sessionStorage.getItem(TOKEN)) openPanel().catch(() => sessionStorage.removeItem(TOKEN));
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (tenant) { await refreshLists(); gotoTab(currentTab); } };
+</script></body></html>
