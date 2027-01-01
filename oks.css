@@ -111,6 +111,14 @@ details.faq summary{cursor:pointer;font-size:17px;font-weight:600;min-height:44p
 .step-dots span.on{background:linear-gradient(180deg,var(--brand2),var(--brand));color:#fff;border-color:transparent}
 .step-dots span.done{border-color:var(--gold);color:var(--gold2)}
 .qr-text{overflow-wrap:anywhere;background:var(--surface);border:1px dashed var(--gold);border-radius:12px;padding:14px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+/* payment QR card: always white with black modules so it scans in dark theme too */
+.pay-qr{margin:14px auto;max-width:300px;text-align:center;background:#ffffff;color:#111111;
+ border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+.pay-qr-svg{display:block;margin:0 auto;width:min(224px,70vw);height:auto;background:#ffffff}
+.pay-qr-amount{margin-top:10px;font-size:24px;font-weight:800;color:#111111}
+.pay-qr-label{margin-top:2px;font-size:14px;font-weight:600;color:#444444}
+.pay-qr-message{padding:22px 8px;font-size:15px;font-weight:600;line-height:1.5;color:#333333}
+.qr-string-label{margin-top:14px}
 /* customer portal card */
 .portal-card{background:linear-gradient(180deg,var(--card),var(--cream));border:1px solid var(--line);
  border-radius:16px;padding:18px;box-shadow:var(--shadow);min-width:0}
