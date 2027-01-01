@@ -50,8 +50,6 @@
 <section class="grid" style="margin-top:18px">
 <div class="card" id="pricing"><h2>Simple Pricing</h2><div class="price" data-cfg-price><span class="price-loading">Loading price…</span></div>
 <p class="muted" data-cfg="pricingNote">Priced per group. Choose monthly or yearly billing and the number of groups you need. Unlimited members in every plan.</p>
-<p>Subscription UPI: <b data-cfg-upi></b>
-<button type="button" class="small secondary" id="copyOfbuzzUpi">Copy UPI</button></p>
 <p><a class="btn" href="#signup">Start Your Portal</a>
 <a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a>
 <a class="btn secondary" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></p></div>
@@ -170,7 +168,8 @@
 <p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
 <button type="button" class="secondary" id="copyPayUpi">Copy UPI ID</button>
 <button type="button" class="secondary" id="copyPayString">Copy Payment String</button></p>
-<label>UPI Payment String (QR text — paste or scan in any UPI app)</label>
+<div class="pay-qr" id="qrBox"></div>
+<label class="qr-string-label">Payment String (for copy-paste, if scanning is not possible)</label>
 <div class="qr-text" id="qrText"></div></div>
 <div class="card"><h3>Submit the UTR after payment</h3>
 <form id="subForm"><label id="utrLabel">Subscription UTR *</label><input name="utr" maxlength="40">
@@ -193,7 +192,6 @@ const STEP_NAMES = ['Owner & Shop','Contact & OTP','Address','Branding & UPI','S
 let step = 1, portalLink = '', payString = '';
 const form = $('wizardForm');
 loadPublicConfig().then(() => { updatePayScreen(); const pv = $('slugPreview'); if (pv && pv.parentNode) pv.parentNode.firstChild.textContent = 'Customer link: ' + portalUrl('').replace('customer.html?shop=','') + 'customer.html?shop='; });
-$('copyOfbuzzUpi').onclick = () => copyText(cfgUpi(), 'OfBuzz UPI copied');
 
 /* template buttons + select */
 $('planTemplate').innerHTML = Object.keys(PLAN_TEMPLATES).map(k =>
@@ -302,12 +300,23 @@ $('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.t
   catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 
 let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
+/* Payment UPI/QR appear only on this final step, after the details are
+   filled and the portal is created. Until then payDetails stays null and
+   no UPI ID or QR is rendered anywhere on the page. */
+let payDetails = null;
+async function loadPayDetails() {
+  showPaymentQrMessage('qrBox', 'Loading payment QR code…');
+  try { payDetails = await api('paymentDetails', {}, 'oks_admin_token'); }
+  catch (e) { payDetails = null;
+    showPaymentQrMessage('qrBox', 'Payment QR code could not be loaded. Please refresh this page, or tap Support for help.');
+    statusMsg(e.message, 'err'); }
+  updatePayScreen();
+}
 $('signupCouponMount').innerHTML = couponBoxHtml('signup');
 couponCtrl = bindCouponBox('signup', { tokenKey:'oks_admin_token',
   getPeriod: () => subPeriod, getGroups: () => subGroups,
   onChange: () => updatePayScreen() });
-function updatePayScreen(info) {
-  const upi = (info && info.ofbuzzUpiId) || cfgUpi();
+function updatePayScreen() {
   const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
   $('monthlyPrice').innerHTML = m == null ? spinnerHtml('Loading') : money(m);
   $('yearlyPrice').innerHTML = y == null ? spinnerHtml('Loading') : money(y);
@@ -328,10 +337,18 @@ function updatePayScreen(info) {
     : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
   $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
     : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
-  payString = subAmount == null || subAmount === 0 ? ''
-    : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription');
-  $('payUpi').textContent = upi;
-  $('qrText').textContent = checking ? 'Checking your coupon…'
+  payString = !payDetails || subAmount == null || subAmount === 0 ? ''
+    : upiLink(payDetails.upiId, payDetails.payeeName, subAmount, 'OKS subscription');
+  $('payUpi').textContent = payDetails ? payDetails.upiId : '';
+  if (!payDetails) showPaymentQrMessage('qrBox',
+    'Your payment QR code with the amount filled in will appear here at the final payment step.');
+  else if (checking) showPaymentQrMessage('qrBox', 'Checking your coupon…');
+  else if (subAmount === 0) showPaymentQrMessage('qrBox',
+    'No payment needed — your 100% coupon is claimed. Submit below and wait for OfBuzz approval.');
+  else if (payString) showPaymentQr('qrBox', payString, subAmount);
+  else showPaymentQrMessage('qrBox', 'Loading price…');
+  $('qrText').textContent = !payDetails ? 'The payment string will appear here at the final payment step.'
+    : checking ? 'Checking your coupon…'
     : subAmount === 0 ? 'No payment needed — your 100% coupon is claimed. Submit below for OfBuzz approval.'
     : payString || 'Loading price…';
   $('upiPayBtn').href = payString || '#';
@@ -345,7 +362,7 @@ function updatePayScreen(info) {
 }
 document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updatePayScreen(); if (couponCtrl) couponCtrl.revalidate(); });
 $('groupCount').addEventListener('input', () => { updatePayScreen(); if (couponCtrl) couponCtrl.revalidate(); });
-$('copyPayUpi').onclick = () => copyText(cfgUpi(), 'OfBuzz UPI copied');
+$('copyPayUpi').onclick = () => { if (payDetails) copyText(payDetails.upiId, 'OfBuzz UPI copied'); };
 $('copyPayString').onclick = () => copyText(payString, 'Payment string copied');
 $('copyPortalLink').onclick = () => copyText(portalLink || portalUrl(form.elements.slug.value), 'Portal link copied');
 
@@ -367,8 +384,8 @@ form.onsubmit = async (ev) => { ev.preventDefault();
     portalLink = portalUrl(slug);
     $('portalInfo').innerHTML = 'Customer portal link: <b>' + esc(portalLink) + '</b><br>Scheme: <b>' +
       esc(d.schemeName || d.planName) + '</b> · Purity: <b>' + esc(d.ratePurity) + 'kt</b>';
-    updatePayScreen(out.info || out);
     form.classList.add('hidden'); $('payScreen').classList.remove('hidden');
+    updatePayScreen(); loadPayDetails();
     localStorage.removeItem(DRAFT_KEY);
     statusMsg('Portal created. Now pay the subscription and submit the UTR.', 'ok');
     $('payScreen').scrollIntoView({ behavior:'smooth' });
