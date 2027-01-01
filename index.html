@@ -8,7 +8,10 @@
 <div class="brand"><span data-cfg="brandName">OKS</span><small data-cfg="tagline">Ofbuzz Kitty System</small></div></div>
 <nav><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#signup">Jeweller Signup</a>
 <a href="#login">Jeweller Login</a><a href="#faq">FAQ</a>
-<button type="button" class="small secondary" data-theme-toggle>☾ Dark</button></nav></header>
+<button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
+<button type="button" class="small secondary" data-theme-toggle>Dark</button></nav></header>
+<div id="statusBar" class="status-bar hidden" role="status" aria-live="polite"></div>
+<div class="timebar"><span class="live-clock" data-clock></span><span class="last-updated" id="lastUpdated"></span></div>
 <main>
 <section class="hero"><img class="hero-logo" data-cfg-logo alt="OKS logo">
 <div class="eyebrow">For Jewellers of India</div>
@@ -20,14 +23,14 @@
 <p class="muted">Demo call: <a data-cfg-demo href="tel:+917827201014"></a> · Support: <a data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com"></a></p>
 </section>
 
-<section id="features"><h2 style="text-align:center">Sab kuch, ek hi system me</h2>
+<section id="features"><h2 style="text-align:center">Everything, in one system</h2>
 <div class="grid" id="cfgFeatures">
-<div class="card feature"><h3>Kitty 11+1 / 12+1 / 10+2</h3><p class="muted">Pay-months + bonus-months ka koi bhi combination. Bonus poori kist, aadhi kist, fix amount ya making-charge discount.</p></div>
-<div class="card feature"><h3>Lucky Draw Kitty</h3><p class="muted">Winner benefit 1x / 2x / 3x+, non-winner bonus, jeetne ka month/date record ke saath.</p></div>
-<div class="card feature"><h3>Rate Booking Your Way</h3><p class="muted">24kt/22kt/18kt/custom purity, per 10g ya per gram. Har payment par grams, maturity rate, average, ya joining lock.</p></div>
-<div class="card feature"><h3>Customer Passbook</h3><p class="muted">Member apne phone par passbook, statement aur UPI payment — aapki branding me.</p></div>
-<div class="card feature"><h3>Apna UPI, No Gateway</h3><p class="muted">Kist seedha jeweller ke UPI par. No gateway, no KYC jhanjhat — jeweller khud approve karta hai.</p></div>
-<div class="card feature"><h3>Staff, Export, Backup</h3><p class="muted">Staff permissions, overdue register, referrals, CSV/JSON export aur email backup.</p></div>
+<div class="card feature"><h3>Kitty 11+1 / 12+1 / 10+2</h3><p class="muted">Any pay-months plus bonus-months combination. Bonus as full installments, part installments, a fixed amount, or a making-charge discount.</p></div>
+<div class="card feature"><h3>Lucky Draw Kitty</h3><p class="muted">Winner benefits at 1x, 2x and 3x+, non-winner bonus, with the winning month and date recorded.</p></div>
+<div class="card feature"><h3>Rate Booking Your Way</h3><p class="muted">24kt, 22kt, 18kt or custom purity, per 10g or per gram. Grams on every payment, maturity rate, average rate, or locked at joining.</p></div>
+<div class="card feature"><h3>Customer Passbook</h3><p class="muted">Members see their passbook and statement and pay by UPI on their phone — in your branding.</p></div>
+<div class="card feature"><h3>Your Own UPI, No Gateway</h3><p class="muted">Installments go straight to the jeweller's UPI. No gateway, no KYC hassle — the jeweller approves payments directly.</p></div>
+<div class="card feature"><h3>Staff, Export, Backup</h3><p class="muted">Staff permissions, overdue register, referrals, CSV and JSON export, and email backup.</p></div>
 </div></section>
 
 <section class="grid" style="margin-top:18px">
@@ -44,12 +47,12 @@
 <label>Password</label><input name="password" type="password" required autocomplete="current-password">
 <p><button type="submit">Login to Jeweller Panel</button>
 <a class="btn secondary" href="admin.html">Open Panel Page</a></p></form>
-<p class="muted">Naye jeweller ho? Neeche signup wizard se apna portal banao.</p></div>
+<p class="muted">New jeweller? Create your portal with the signup wizard below.</p></div>
 </section>
 
 <section class="card" id="signup" style="margin-top:18px">
 <h2>Jeweller Onboarding</h2>
-<p class="muted">Detail me bharo — jitna sahi bharoge, portal utna hi ready milega. Draft apne aap save hota hai, beech me ruk ke baad me continue kar sakte ho.</p>
+<p class="muted">Fill in the details carefully — the more complete they are, the more ready your portal will be. Your draft saves automatically, so you can pause and continue later.</p>
 <div class="step-dots" id="stepDots"></div>
 <div class="progress"><div id="wizardBar" style="width:16%"></div></div>
 <p class="muted" id="draftNote"></p>
@@ -66,12 +69,12 @@
 </div></div>
 
 <div class="wstep hidden" data-step="2"><h3>Step 2 · Contact & Email OTP</h3><div class="row">
-<div><label>Email (Gmail — OTP yahi aayega) *</label><input name="email" type="email"></div>
+<div><label>Email (Gmail — OTP arrives here) *</label><input name="email" type="email"></div>
 <div><label>Mobile (10 digit) *</label><input name="phone" inputmode="numeric" maxlength="10"></div>
 <div><label>WhatsApp Number</label><input name="whatsapp" inputmode="numeric" maxlength="10"></div>
-<div><label>Email OTP *</label><input name="otp" inputmode="numeric" maxlength="6" placeholder="Pehle OTP bhejo"></div>
+<div><label>Email OTP *</label><input name="otp" inputmode="numeric" maxlength="6" placeholder="Send OTP first"></div>
 </div><p><button type="button" class="secondary" id="sendOtp">Send OTP to Email</button>
-<span class="muted">OTP email par aayega — spam folder bhi check karna.</span></p></div>
+<span class="muted">The OTP will arrive by email — please also check your spam folder.</span></p></div>
 
 <div class="wstep hidden" data-step="3"><h3>Step 3 · Address & Business</h3><div class="row">
 <div><label>Shop Address *</label><input name="address" maxlength="300"></div>
@@ -84,17 +87,17 @@
 <div><label>Branches</label><input name="branches" type="number" min="1" value="1"></div>
 <div><label>Staff Count</label><input name="staffCount" type="number" min="0"></div>
 <div><label>Expected Members</label><input name="expectedMembers" type="number" min="0"></div>
-<div><label>OKS ke baare me kahan se pata chala?</label><select name="howHeard">
+<div><label>How did you hear about OKS?</label><select name="howHeard">
 <option value="">Select</option><option>Google / Search</option><option>Instagram / Social Media</option>
 <option>Friend / Jeweller Referral</option><option>OfBuzz Team</option><option>WhatsApp</option><option>Other</option></select></div>
 </div></div>
 
 <div class="wstep hidden" data-step="4"><h3>Step 4 · Branding, UPI & Gold Rate</h3><div class="row">
 <div><label>Shop Logo (image, optional)</label><input name="logo" type="file" accept="image/*">
-<small class="muted" id="logoNote">Logo customer passbook par dikhega.</small></div>
+<small class="muted" id="logoNote">The logo appears on the customer passbook.</small></div>
 <div><label>Brand Colour</label><input name="color" type="color" value="#c2410c"></div>
-<div><label>Your UPI ID (kist yahi aayegi) *</label><input name="upiId" placeholder="yourshop@okhdfcbank"></div>
-<div><label>Payee Name (UPI par dikhne wala naam)</label><input name="payeeName" maxlength="120"></div>
+<div><label>Your UPI ID (installments arrive here) *</label><input name="upiId" placeholder="yourshop@okhdfcbank"></div>
+<div><label>Payee Name (name shown in UPI apps)</label><input name="payeeName" maxlength="120"></div>
 <div><label>Bank Name (optional)</label><input name="bankName" maxlength="120"></div>
 <div><label>Gold Purity</label><select name="ratePurity" id="puritySel">
 <option value="22">22kt</option><option value="24">24kt</option><option value="18">18kt</option><option value="custom">Custom</option></select></div>
@@ -116,18 +119,18 @@
 <div><label>Bonus Value (% / ₹)</label><input name="bonusValue" type="number" min="0"></div>
 <div><label>Lucky Draw</label><select name="drawEnabled"><option value="false">No</option><option value="true">Yes</option></select></div>
 <div><label>Gold Rate Booking</label><select name="rateMode">
-<option value="everyPayment">Har payment par grams book</option><option value="maturity">Kitty ke baad rate</option>
-<option value="average">Average rate</option><option value="lock">Joining par rate lock</option></select></div>
+<option value="everyPayment">Book grams on every payment</option><option value="maturity">Rate at kitty completion</option>
+<option value="average">Average rate</option><option value="lock">Rate locked at joining</option></select></div>
 <div><label>Gift</label><select name="giftType"><option value="none">No gift</option>
 <option value="amount">Gift amount ₹</option><option value="item">Gift item</option></select></div>
 <div><label>Gift Value ₹</label><input name="giftValue" type="number" min="0"></div>
 </div>
-<label>Scheme Terms & Conditions (apni T&C edit karo)</label><textarea name="tnc" id="tncField"></textarea>
+<label>Scheme Terms and Conditions (edit your own terms)</label><textarea name="tnc" id="tncField"></textarea>
 </div>
 
 <div class="wstep hidden" data-step="6"><h3>Step 6 · Review & Consent</h3>
 <div id="reviewBox"></div>
-<label><input type="checkbox" name="consent" style="width:auto"> Main confirm karta hoon ki upar di gayi details sahi hain, member payments mere apne UPI par aayenge, aur main apni scheme ki T&C ke liye khud zimmedar hoon. *</label>
+<label><input type="checkbox" name="consent" style="width:auto"> I confirm that the details above are correct, member payments will arrive on my own UPI, and I am responsible for my scheme terms and conditions. *</label>
 </div>
 
 <p><button type="button" class="secondary" id="prevStep">‹ Back</button>
@@ -137,20 +140,20 @@
 </form>
 
 <div id="payScreen" class="hidden">
-<h3>Portal ban gaya — ab subscription payment karo</h3>
+<h3>Portal created — now pay the subscription</h3>
 <p id="portalInfo"></p>
 <div class="row"><div class="card"><div class="muted">Amount</div><div class="stat" id="payAmount"></div>
 <p>OfBuzz UPI: <b id="payUpi"></b></p>
 <p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
 <button type="button" class="secondary" id="copyPayUpi">Copy UPI ID</button>
 <button type="button" class="secondary" id="copyPayString">Copy Payment String</button></p>
-<label>UPI Payment String (QR text — kisi bhi UPI app me paste/scan ke liye)</label>
+<label>UPI Payment String (QR text — paste or scan in any UPI app)</label>
 <div class="qr-text" id="qrText"></div></div>
-<div class="card"><h3>Payment ke baad UTR submit karo</h3>
+<div class="card"><h3>Submit the UTR after payment</h3>
 <form id="subForm"><label>Subscription UTR *</label><input name="utr" maxlength="40">
 <label>Payment Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf">
 <p><button type="submit">Submit Subscription Payment</button></p></form>
-<p class="muted" id="pendingMsg">Payment submit karne ke baad portal <b>pending</b> rahega — OfBuzz approval ke baad hi live hoga. Approval ka wait karo, dobara payment mat karo.</p>
+<p class="muted" id="pendingMsg">After you submit the payment, the portal stays <b>pending</b> — it goes live only after OfBuzz approval. Please wait for approval and do not pay again.</p>
 <p><a class="btn secondary" href="admin.html">Go to Jeweller Login / Panel</a>
 <button type="button" class="secondary" id="copyPortalLink">Copy Customer Portal Link</button></p>
 </div></div></div>
@@ -179,9 +182,9 @@ function applyTemplate(k, skipSave) { const t = PLAN_TEMPLATES[k]; if (!t) retur
   form.elements.planTemplate.value = k; form.elements.planName.value = t.name;
   ['payMonths','bonusMonths','bonusType','bonusValue','drawEnabled','rateMode'].forEach(f => { if (form.elements[f]) form.elements[f].value = t[f] != null ? t[f] : ''; });
   if (!skipSave) saveDraft(); }
-document.querySelectorAll('[data-template]').forEach(b => b.onclick = () => { applyTemplate(b.dataset.template); toast(PLAN_TEMPLATES[b.dataset.template].name + ' template loaded.'); });
+document.querySelectorAll('[data-template]').forEach(b => b.onclick = () => { applyTemplate(b.dataset.template); statusMsg(PLAN_TEMPLATES[b.dataset.template].name + ' template loaded.'); });
 $('planTemplate').onchange = (e) => applyTemplate(e.target.value);
-$('tncField').value = '1. Har month ki kist due date tak jama karni hogi.\n2. Payment jeweller ke UPI par karke UTR/screenshot submit karein.\n3. Maturity par scheme benefit T&C ke hisaab se milega.\n4. Early closure par benefit jeweller ki policy ke hisaab se hoga.';
+$('tncField').value = '1. Every monthly installment must be paid by its due date.\n2. Pay to the jeweller\'s UPI and submit the UTR and screenshot.\n3. The scheme benefit at maturity follows these terms and conditions.\n4. Early closure benefits follow the jeweller\'s policy.';
 applyTemplate('11+1', true);
 
 /* slug auto + purity custom */
@@ -200,13 +203,13 @@ function saveDraft() { const d = formData(form); delete d.password; delete d.pas
   $('draftNote').textContent = 'Draft saved on this device · ' + new Date().toLocaleTimeString('en-IN'); }
 function loadDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
   Object.keys(d).forEach(k => { if (form.elements[k] && form.elements[k].type !== 'file') form.elements[k].value = d[k]; });
-  if (Object.keys(d).length) { $('draftNote').textContent = 'Saved draft resumed. Password aur OTP dobara bharna hoga.';
+  if (Object.keys(d).length) { $('draftNote').textContent = 'Saved draft resumed. Please enter your password and OTP again.';
     $('slugPreview').textContent = form.elements.slug.value || 'your-shop';
     $('customPurityWrap').classList.toggle('hidden', $('puritySel').value !== 'custom'); }
 } catch (e) {} }
 form.addEventListener('input', saveDraft);
-$('clearDraft').onclick = async () => { const r = await askModal('Draft clear karein?', 'Saved onboarding draft is device se hat jayega.', { yes:'Clear Draft', danger:true });
-  if (r.ok) { localStorage.removeItem(DRAFT_KEY); form.reset(); applyTemplate('11+1'); goStep(1); toast('Draft cleared.'); } };
+$('clearDraft').onclick = async () => { const r = await askModal('Clear the draft?', 'The saved onboarding draft will be removed from this device.', { yes:'Clear Draft', danger:true });
+  if (r.ok) { localStorage.removeItem(DRAFT_KEY); form.reset(); applyTemplate('11+1'); goStep(1); statusMsg('Draft cleared.'); } };
 loadDraft();
 
 /* wizard navigation + validation */
@@ -220,37 +223,37 @@ function goStep(n) { step = Math.min(6, Math.max(1, n));
   $('submitWizard').classList.toggle('hidden', step !== 6);
   if (step === 6) renderReview();
   $('signup').scrollIntoView({ behavior:'smooth', block:'start' }); }
-function markBad(el, msg) { el.classList.add('invalid'); toast(msg); el.focus(); return false; }
+function markBad(el, msg) { el.classList.add('invalid'); statusMsg(msg); el.focus(); return false; }
 function validateStep(n) {
   document.querySelectorAll('.invalid').forEach(e => e.classList.remove('invalid'));
   const f = form.elements;
   if (n === 1) {
-    if (!f.ownerName.value.trim()) return markBad(f.ownerName, 'Owner name bharo.');
-    if (!f.name.value.trim()) return markBad(f.name, 'Business / jewellery name bharo.');
-    if (!/^[a-z0-9][a-z0-9-]{1,58}$/.test(f.slug.value.trim())) return markBad(f.slug, 'Portal link name sirf small letters, numbers aur dash me rakho.');
-    if (f.password.value.length < 8) return markBad(f.password, 'Password kam se kam 8 characters ka rakho.');
-    if (f.password.value !== f.password2.value) return markBad(f.password2, 'Dono password same nahi hain.');
+    if (!f.ownerName.value.trim()) return markBad(f.ownerName, 'Enter the owner name.');
+    if (!f.name.value.trim()) return markBad(f.name, 'Enter the business or jewellery name.');
+    if (!/^[a-z0-9][a-z0-9-]{1,58}$/.test(f.slug.value.trim())) return markBad(f.slug, 'Portal link name may contain only small letters, numbers and dashes.');
+    if (f.password.value.length < 8) return markBad(f.password, 'Password must be at least 8 characters.');
+    if (f.password.value !== f.password2.value) return markBad(f.password2, 'Both passwords do not match.');
   }
   if (n === 2) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return markBad(f.email, 'Sahi email bharo — OTP wahi aayega.');
-    if (!/^[6-9]\d{9}$/.test(f.phone.value.trim())) return markBad(f.phone, '10-digit mobile number bharo.');
-    if (f.whatsapp.value.trim() && !/^\d{10}$/.test(f.whatsapp.value.trim())) return markBad(f.whatsapp, 'WhatsApp 10-digit rakho ya khali chhodo.');
-    if (!/^\d{4,6}$/.test(f.otp.value.trim())) return markBad(f.otp, 'Email OTP bharo. Pehle "Send OTP" dabao.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return markBad(f.email, 'Enter a valid email — the OTP arrives there.');
+    if (!/^[6-9]\d{9}$/.test(f.phone.value.trim())) return markBad(f.phone, 'Enter a 10-digit mobile number.');
+    if (f.whatsapp.value.trim() && !/^\d{10}$/.test(f.whatsapp.value.trim())) return markBad(f.whatsapp, 'Enter a 10-digit WhatsApp number or leave it empty.');
+    if (!/^\d{4,6}$/.test(f.otp.value.trim())) return markBad(f.otp, 'Enter the email OTP. Tap Send OTP first.');
   }
   if (n === 3) {
-    if (!f.address.value.trim()) return markBad(f.address, 'Shop address bharo.');
-    if (!f.city.value.trim()) return markBad(f.city, 'City bharo.');
-    if (!f.state.value.trim()) return markBad(f.state, 'State bharo.');
-    if (!/^\d{6}$/.test(f.pincode.value.trim())) return markBad(f.pincode, '6-digit pincode bharo.');
+    if (!f.address.value.trim()) return markBad(f.address, 'Enter the shop address.');
+    if (!f.city.value.trim()) return markBad(f.city, 'Enter the city.');
+    if (!f.state.value.trim()) return markBad(f.state, 'Enter the state.');
+    if (!/^\d{6}$/.test(f.pincode.value.trim())) return markBad(f.pincode, 'Enter a 6-digit pincode.');
   }
   if (n === 4) {
-    if (!/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(f.upiId.value.trim())) return markBad(f.upiId, 'Sahi UPI ID bharo, jaise yourshop@okhdfcbank.');
-    if (f.ratePurity.value === 'custom' && !(Number(f.customPurity.value) > 0)) return markBad(f.customPurity, 'Custom purity (kt) bharo.');
+    if (!/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(f.upiId.value.trim())) return markBad(f.upiId, 'Enter a valid UPI ID, for example yourshop@okhdfcbank.');
+    if (f.ratePurity.value === 'custom' && !(Number(f.customPurity.value) > 0)) return markBad(f.customPurity, 'Enter the custom purity in kt.');
   }
   if (n === 5) {
-    if (!(Number(f.payMonths.value) >= 1)) return markBad(f.payMonths, 'Pay months kam se kam 1 rakho.');
-    if (Number(f.bonusMonths.value) < 0) return markBad(f.bonusMonths, 'Bonus months 0 ya zyada rakho.');
-    if (!f.tnc.value.trim()) return markBad(f.tnc, 'Scheme T&C likho.');
+    if (!(Number(f.payMonths.value) >= 1)) return markBad(f.payMonths, 'Pay months must be at least 1.');
+    if (Number(f.bonusMonths.value) < 0) return markBad(f.bonusMonths, 'Bonus months must be 0 or more.');
+    if (!f.tnc.value.trim()) return markBad(f.tnc, 'Write the scheme terms and conditions.');
   }
   return true;
 }
@@ -269,10 +272,10 @@ function renderReview() { const d = formData(form);
 goStep(1);
 
 $('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { markBad(form.elements.email, 'Pehle sahi email bharo.'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { markBad(form.elements.email, 'Please enter a valid email first.'); return; }
   busy(ev.target, true, 'Sending…');
-  try { await api('signupOtp', { email }); toast('OTP sent to your email.', 'ok'); }
-  catch (e) { toast(e.message, 'err'); } busy(ev.target, false); };
+  try { await api('signupOtp', { email }); statusMsg('OTP sent to your email.', 'ok'); }
+  catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 
 function updatePayScreen(info) {
   const amount = num(info && (info.subscriptionPrice || info.price), cfgPrice());
@@ -288,8 +291,8 @@ $('copyPortalLink').onclick = () => copyText(portalLink || ('customer.html?shop=
 
 form.onsubmit = async (ev) => { ev.preventDefault();
   for (let n = 1; n <= 5; n++) if (!validateStep(n)) { goStep(n); return; }
-  if (!form.elements.consent.checked) { toast('Consent checkbox tick karo, phir portal banao.'); return; }
-  const btn = $('submitWizard'); busy(btn, true, 'Portal ban raha hai…');
+  if (!form.elements.consent.checked) { statusMsg('Please tick the consent checkbox, then create the portal.'); return; }
+  const btn = $('submitWizard'); busy(btn, true, 'Creating your portal…');
   try {
     const d = formData(form); delete d.password2; delete d.logo; delete d.customPurity;
     d.businessName = d.name; d.consent = 'true';
@@ -307,13 +310,13 @@ form.onsubmit = async (ev) => { ev.preventDefault();
     updatePayScreen(out.info || out);
     form.classList.add('hidden'); $('payScreen').classList.remove('hidden');
     localStorage.removeItem(DRAFT_KEY);
-    toast('Portal created. Ab subscription payment karke UTR submit karo.', 'ok');
+    statusMsg('Portal created. Now pay the subscription and submit the UTR.', 'ok');
     $('payScreen').scrollIntoView({ behavior:'smooth' });
-  } catch (e) { toast(e.message, 'err'); } busy(btn, false);
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
 $('subForm').onsubmit = async (ev) => { ev.preventDefault();
   const utr = ev.target.elements.utr.value.trim();
-  if (!/^[A-Za-z0-9]{6,40}$/.test(utr)) { markBad(ev.target.elements.utr, 'Sahi UTR / reference number bharo.'); return; }
+  if (!/^[A-Za-z0-9]{6,40}$/.test(utr)) { markBad(ev.target.elements.utr, 'Enter a valid UTR or reference number.'); return; }
   const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
   try {
     const payload = { utr };
@@ -321,16 +324,17 @@ $('subForm').onsubmit = async (ev) => { ev.preventDefault();
     if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
     const d = await api('submitSubscription', payload, 'oks_admin_token');
     $('pendingMsg').innerHTML = '<b>' + esc(d.message || 'Payment submitted.') +
-      '</b><br>Portal abhi pending hai — OfBuzz approval ke baad hi live hoga.';
-    toast(d.message || 'Subscription submitted.', 'ok');
-  } catch (e) { toast(e.message, 'err'); } busy(btn, false);
+      '</b><br>The portal is still pending — it goes live only after OfBuzz approval.';
+    statusMsg(d.message || 'Subscription submitted.', 'ok');
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
 $('loginForm').onsubmit = async (ev) => { ev.preventDefault();
   const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Logging in…');
   try { const d = await api('login', formData(ev.target));
     if (d.tenant) { sessionStorage.setItem('oks_admin_token', d.token); location.href = 'admin.html'; }
     else if (d.user && d.user.role === 'super') { sessionStorage.setItem('oks_super_token', d.token); location.href = 'ofbuzzadmin.html'; }
-    else toast('Login ho gaya, lekin panel nahi mila. Support se contact karo: ' + cfgSupportEmail());
-  } catch (e) { toast(e.message, 'err'); } busy(btn, false);
+    else statusMsg('Login succeeded, but no panel was found. Please contact support: ' + cfgSupportEmail());
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
+window.OKS_REFRESH = async () => { await loadPublicConfig(); };
 </script></body></html>
