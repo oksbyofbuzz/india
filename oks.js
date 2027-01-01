@@ -29,7 +29,6 @@ const CFG_FALLBACK = {
   heroTitle:'Your kitty. Your rules. One permanent system.',
   heroSubtitle:'11+1, 12+1, 10+2, lucky draw, gift or no gift — every jeweller builds their own scheme, in their own branding. Member installments go straight to your UPI. No gateway, no KYC hassle.',
   announcement:'', subscriptionPrice:'', price:'', pricePerGroupMonthly:'', pricePerGroupYearly:'', publicBaseUrl:'https://oks.ofbuzztechnology.in',
-  ofbuzzUpiId:'ofbuzz@ptsbi', payeeName:'OfBuzz Technology',
   supportEmail:'ofbuzztechnologycare@gmail.com', demoPhone:'+91 7827201014', supportPhone:'+91 7827201014',
   footerText:'OKS — Ofbuzz Kitty System · Member payments always go to the jeweller\'s own UPI.',
   themeColor:'#c2410c', pricingNote:'Priced per group. Choose monthly or yearly billing and the number of groups you need. Unlimited members in every plan. The portal goes live after OfBuzz approval.',
@@ -89,7 +88,8 @@ function looksHindi(v) {
   const t = ' ' + String(v || '').toLowerCase() + ' ';
   return HINDI_MARKERS.some(w => t.includes(w));
 }
-function cfgUpi() { return String(cfgGet('ofbuzzUpiId','upiId','subscriptionUpiId') || 'ofbuzz@ptsbi'); }
+/* No UPI ID in the frontend or public config: it is fetched from the
+   server only at payment time (paymentDetails, logged-in users only). */
 function cfgSupportEmail() { return String(cfgGet('supportEmail','support') || 'ofbuzztechnologycare@gmail.com'); }
 function cfgDemoPhone() { return String(cfgGet('demoPhone','supportPhone','demo') || '+91 7827201014'); }
 function parseListCfg(v) {
@@ -127,7 +127,6 @@ function applyConfig() {
       el.textContent = v; if (ic) el.prepend(ic); } });
   document.querySelectorAll('[data-cfg-logo]').forEach(el => { if (el.dataset.tenantLogo) return; el.onerror = () => { el.onerror = null; el.src = CFG_FALLBACK.logoUrl; }; el.src = cfgGet('logoUrl','logo') || CFG_FALLBACK.logoUrl; el.alt = cfgGet('brandName','oksName','name') || 'OKS'; });
   document.querySelectorAll('[data-cfg-price]').forEach(el => { el.innerHTML = pricingHtml(); });
-  document.querySelectorAll('[data-cfg-upi]').forEach(el => { el.textContent = cfgUpi(); });
   document.querySelectorAll('[data-cfg-support]').forEach(el => {
     if (el.tagName === 'A') el.href = 'mailto:' + cfgSupportEmail();
     if (!el.textContent.trim()) el.textContent = 'Support'; });
@@ -398,6 +397,170 @@ function upiLink(upiId, name, amount, note) {
   return 'upi://pay?pa=' + encodeURIComponent(upiId || '') + '&pn=' + encodeURIComponent(name || '') +
     '&am=' + encodeURIComponent(amount || '') + '&cu=INR&tn=' + encodeURIComponent(note || '');
 }
+
+/* ---------- local QR code (no external service) ----------
+   Compact byte-mode QR encoder, error correction level M, versions 1-20.
+   The payment string never leaves the browser: the QR image is drawn here
+   as inline SVG, so it works inside a Google Sites embed too. */
+const QR_ECC_M = [0,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26];
+const QR_BLOCKS_M = [0,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16];
+const QR_ALIGN = [[],[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],
+  [6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],
+  [6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90]];
+function qrGfMul(x, y) { let z = 0;
+  for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D);
+    if (((y >>> i) & 1) !== 0) z ^= x; } return z; }
+function qrRsDivisor(deg) { const res = new Array(deg - 1).fill(0).concat([1]); let root = 1;
+  for (let i = 0; i < deg; i++) {
+    for (let j = 0; j < res.length; j++) { res[j] = qrGfMul(res[j], root);
+      if (j + 1 < res.length) res[j] ^= res[j + 1]; }
+    root = qrGfMul(root, 2); } return res; }
+function qrRsRemainder(data, div) { const res = new Array(div.length).fill(0);
+  for (const b of data) { const factor = b ^ res.shift(); res.push(0);
+    div.forEach((coef, i) => { res[i] ^= qrGfMul(coef, factor); }); } return res; }
+function qrRawModules(ver) { let result = (16 * ver + 128) * ver + 64;
+  if (ver >= 2) { const numAlign = Math.floor(ver / 7) + 2;
+    result -= (25 * numAlign - 10) * numAlign - 55;
+    if (ver >= 7) result -= 36; } return result; }
+function qrDataCodewords(ver) {
+  return Math.floor(qrRawModules(ver) / 8) - QR_ECC_M[ver] * QR_BLOCKS_M[ver]; }
+function qrUtf8(text) { const s = unescape(encodeURIComponent(String(text)));
+  const out = []; for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i)); return out; }
+function qrEncodeData(bytes, ver) {
+  const capBits = qrDataCodewords(ver) * 8, bits = [];
+  const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  push(0x4, 4); push(bytes.length, ver <= 9 ? 8 : 16);
+  bytes.forEach((b) => push(b, 8));
+  push(0, Math.min(4, capBits - bits.length));
+  push(0, (8 - bits.length % 8) % 8);
+  for (let pad = 0xEC; bits.length < capBits; pad ^= 0xEC ^ 0x11) push(pad, 8);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8)
+    data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  const total = Math.floor(qrRawModules(ver) / 8), eccLen = QR_ECC_M[ver],
+    numBlocks = QR_BLOCKS_M[ver], shortLen = Math.floor(total / numBlocks),
+    longBlocks = total % numBlocks, div = qrRsDivisor(eccLen);
+  const dataBlocks = [], eccBlocks = []; let k = 0;
+  for (let i = 0; i < numBlocks; i++) {
+    const datLen = shortLen - eccLen + (i >= numBlocks - longBlocks ? 1 : 0);
+    const block = data.slice(k, k + datLen); k += datLen;
+    dataBlocks.push(block); eccBlocks.push(qrRsRemainder(block, div)); }
+  const out = [];
+  const interleave = (blocks) => {
+    const max = Math.max(...blocks.map((b) => b.length));
+    for (let i = 0; i < max; i++)
+      blocks.forEach((b) => { if (i < b.length) out.push(b[i]); }); };
+  interleave(dataBlocks); interleave(eccBlocks); return out; }
+function qrMaskBit(mask, x, y) { switch (mask) {
+  case 0: return (x + y) % 2 === 0;
+  case 1: return y % 2 === 0;
+  case 2: return x % 3 === 0;
+  case 3: return (x + y) % 3 === 0;
+  case 4: return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0;
+  case 5: return (x * y) % 2 + (x * y) % 3 === 0;
+  case 6: return ((x * y) % 2 + (x * y) % 3) % 2 === 0;
+  default: return ((x + y) % 2 + (x * y) % 3) % 2 === 0; } }
+function qrPenalty(m, size) { let score = 0;
+  const lines = [];
+  for (let y = 0; y < size; y++) lines.push(m[y]);
+  for (let x = 0; x < size; x++) lines.push(m.map((row) => row[x]));
+  for (const line of lines) { let run = 1;
+    for (let i = 1; i <= size; i++) {
+      if (i < size && line[i] === line[i - 1]) run++;
+      else { if (run >= 5) score += 3 + (run - 5); run = 1; } }
+    const s = line.map((v) => v ? '1' : '0').join('');
+    for (let i = 0; i + 11 <= size; i++) {
+      const w = s.slice(i, i + 11);
+      if (w === '10111010000' || w === '00001011101') score += 40; } }
+  for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++)
+    if (m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1])
+      score += 3;
+  let dark = 0; m.forEach((row) => row.forEach((v) => { if (v) dark++; }));
+  const percent = dark * 100 / (size * size);
+  score += Math.floor(Math.abs(percent - 50) / 5) * 10; return score; }
+function qrMatrix(text) {
+  const bytes = qrUtf8(text); let ver = 0;
+  for (let v = 1; v <= 20; v++)
+    if (4 + (v <= 9 ? 8 : 16) + bytes.length * 8 <= qrDataCodewords(v) * 8) { ver = v; break; }
+  if (!ver) return null;
+  const size = ver * 4 + 17, data = qrEncodeData(bytes, ver);
+  const build = (mask) => {
+    const m = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setFn = (x, y, v) => { if (0 <= x && x < size && 0 <= y && y < size) {
+      m[y][x] = !!v; fn[y][x] = true; } };
+    for (let i = 0; i < size; i++) { setFn(6, i, i % 2 === 0); setFn(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++)
+      for (let dx = -4; dx <= 4; dx++) { const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        setFn(cx + dx, cy + dy, dist !== 2 && dist !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const align = QR_ALIGN[ver];
+    align.forEach((y, i) => align.forEach((x, j) => {
+      if (!((i === 0 && j === 0) || (i === 0 && j === align.length - 1) ||
+            (i === align.length - 1 && j === 0)))
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+          setFn(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+    const formatBits = (mk) => { const d = mk; let rem = d;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      return ((d << 10) | rem) ^ 0x5412; };
+    const drawFormat = (mk) => { const bits = formatBits(mk);
+      const get = (i) => ((bits >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) setFn(8, i, get(i));
+      setFn(8, 7, get(6)); setFn(8, 8, get(7)); setFn(7, 8, get(8));
+      for (let i = 9; i < 15; i++) setFn(14 - i, 8, get(i));
+      for (let i = 0; i < 8; i++) setFn(size - 1 - i, 8, get(i));
+      for (let i = 8; i < 15; i++) setFn(8, size - 15 + i, get(i));
+      setFn(8, size - 8, true); };
+    drawFormat(0);
+    if (ver >= 7) { let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const bits = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) { const v = ((bits >>> i) & 1) !== 0;
+        setFn(size - 11 + i % 3, Math.floor(i / 3), v);
+        setFn(Math.floor(i / 3), size - 11 + i % 3, v); } }
+    let idx = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, upward = ((right + 1) & 2) === 0,
+          y = upward ? size - 1 - vert : vert;
+        if (!fn[y][x]) {
+          const bit = idx < data.length * 8
+            ? ((data[idx >>> 3] >>> (7 - (idx & 7))) & 1) !== 0 : false;
+          m[y][x] = bit !== qrMaskBit(mask, x, y); idx++; } } }
+    drawFormat(mask); return m; };
+  let best = null, bestScore = Infinity;
+  for (let mask = 0; mask < 8; mask++) { const m = build(mask);
+    const s = qrPenalty(m, size);
+    if (s < bestScore) { bestScore = s; best = m; } }
+  return { version: ver, size, modules: best }; }
+function qrSvg(text) {
+  const qr = qrMatrix(text); if (!qr) return '';
+  let d = '';
+  qr.modules.forEach((row, y) => { let x = 0;
+    while (x < qr.size) { if (!row[x]) { x++; continue; }
+      let w = 1; while (x + w < qr.size && row[x + w]) w++;
+      d += 'M' + x + ' ' + y + 'h' + w + 'v1h-' + w + 'z'; x += w; } });
+  const total = qr.size + 8;
+  return '<svg class="pay-qr-svg" viewBox="-4 -4 ' + total + ' ' + total + '" ' +
+    'role="img" aria-label="UPI payment QR code" shape-rendering="crispEdges">' +
+    '<rect x="-4" y="-4" width="' + total + '" height="' + total + '" fill="#ffffff"/>' +
+    '<path d="' + d + '" fill="#000000"/></svg>'; }
+function showPaymentQr(box, text, amount) {
+  const el = typeof box === 'string' ? $(box) : box; if (!el) return false;
+  const svg = text ? qrSvg(text) : '';
+  if (!svg) { showPaymentQrMessage(el,
+    'QR code is not available for this payment. Please use the Pay button or copy the payment string below.');
+    return false; }
+  el.dataset.qrText = text;
+  el.innerHTML = svg +
+    (amount != null && amount !== '' ? '<div class="pay-qr-amount">' + money(amount) + '</div>' : '') +
+    '<div class="pay-qr-label">Scan with any UPI app</div>';
+  return true; }
+function showPaymentQrMessage(box, msg) {
+  const el = typeof box === 'string' ? $(box) : box; if (!el) return;
+  delete el.dataset.qrText;
+  el.innerHTML = '<div class="pay-qr-message">' + esc(msg) + '</div>'; }
 function setBtnLabel(el, label) { if (!el) return;
   const ic = el.querySelector('.ic'); el.textContent = label; if (ic) el.prepend(ic); }
 function humanize(v) { return String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -554,7 +717,7 @@ const OKS_KB = [
   { k:['member','enroll','customer add'],
     a:'Enrolling a member: Admin, Enroll — name, mobile, email, plan, group, monthly amount, nominee and documents. Share the customer portal link with the member; they open their passbook with mobile number and MPIN.' },
   { k:['upi','installment','installment pay','how to pay'],
-    a:'Member installments go straight to the jeweller\'s UPI. Tap Pay via UPI App in the customer passbook, pay, then submit the UTR and screenshot. The jeweller verifies and approves it in the queue.' }
+    a:'Member installments go straight to the jeweller\'s UPI. In the customer passbook, tap Pay Installment — the payment QR code with the amount filled in appears there. Scan it with any UPI app, pay, then submit the UTR and screenshot. The jeweller verifies and approves it in the queue.' }
 ];
 function pricingAnswer() {
   const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
@@ -563,7 +726,7 @@ function pricingAnswer() {
   const parts = [];
   if (y != null) parts.push(money(y) + ' per group per year');
   if (m != null) parts.push(money(m) + ' per group per month');
-  return 'OKS subscription: ' + parts.join(', or ') + '. Choose monthly or yearly billing and the number of groups you need; the total is price x groups. Members are unlimited. If you have a coupon code, apply it on the payment screen and your discount and final payable will show at once. Pay on the OfBuzz UPI, submit the UTR, and the portal goes live or renews after approval.';
+  return 'OKS subscription: ' + parts.join(', or ') + '. Choose monthly or yearly billing and the number of groups you need; the total is price x groups. Members are unlimited. If you have a coupon code, apply it on the payment screen and your discount and final payable will show at once. The payment QR code with the amount filled in appears on the final payment screen — scan it, submit the UTR, and the portal goes live or renews after approval.';
 }
 function couponAnswer() {
   return 'Using a coupon code: on the subscription payment screen, enter your coupon code and tap Apply Coupon. ' +
