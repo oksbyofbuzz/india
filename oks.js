@@ -241,7 +241,8 @@ function decorateIcons(root) {
   });
   (root || document).querySelectorAll('[data-icon-slot]').forEach((el) => {
     if (el.dataset.iconDone) return; el.dataset.iconDone = '1';
-    el.innerHTML = icon(el.dataset.iconSlot);
+    if (el.textContent.trim()) el.insertAdjacentHTML('afterbegin', icon(el.dataset.iconSlot));
+    else el.innerHTML = icon(el.dataset.iconSlot);
   });
 }
 /* Live date and time with animated clock, updated every second. */
