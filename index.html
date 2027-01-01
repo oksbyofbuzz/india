@@ -15,7 +15,6 @@
 <main>
 <section class="hero">
 <div class="hero-copy">
-<img class="hero-logo" data-cfg-logo alt="OfBuzz Technology logo">
 <div class="eyebrow">For Jewellers of India</div>
 <h1 data-cfg="heroTitle">Your kitty. Your rules. One permanent system.</h1>
 <p data-cfg="heroSubtitle">11+1, 12+1, 10+2, lucky draw, gift or no gift — every jeweller builds their own scheme, in their own branding. Member installments go straight to your UPI. No gateway, no KYC hassle.</p>
@@ -50,12 +49,12 @@
 
 <section class="grid" style="margin-top:18px">
 <div class="card" id="pricing"><h2>Simple Pricing</h2><div class="price" data-cfg-price><span class="price-loading">Loading price…</span></div>
-<p class="muted" data-cfg="pricingNote"></p>
+<p class="muted" data-cfg="pricingNote">Priced per group. Choose monthly or yearly billing and the number of groups you need. Unlimited members in every plan.</p>
 <p>Subscription UPI: <b data-cfg-upi></b>
 <button type="button" class="small secondary" id="copyOfbuzzUpi">Copy UPI</button></p>
 <p><a class="btn" href="#signup">Start Your Portal</a>
-<a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a></p>
-<div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></div>
+<a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a>
+<a class="btn secondary" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></p></div>
 
 <div class="card" id="login"><h2>Jeweller Login</h2>
 <form id="loginForm"><label>Email</label><input name="email" type="email" required autocomplete="username">
@@ -165,6 +164,7 @@
 <label>How many groups do you need?</label>
 <input id="groupCount" type="number" min="1" max="500" value="1" inputmode="numeric">
 <div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>
+<div id="signupCouponMount"></div>
 <div class="muted">Unlimited members in every plan. You can add more groups later from your admin panel.</div>
 <p>OfBuzz UPI: <b id="payUpi"></b></p>
 <p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
@@ -173,7 +173,7 @@
 <label>UPI Payment String (QR text — paste or scan in any UPI app)</label>
 <div class="qr-text" id="qrText"></div></div>
 <div class="card"><h3>Submit the UTR after payment</h3>
-<form id="subForm"><label>Subscription UTR *</label><input name="utr" maxlength="40">
+<form id="subForm"><label id="utrLabel">Subscription UTR *</label><input name="utr" maxlength="40">
 <label>Payment Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf">
 <p><button type="submit">Submit Subscription Payment</button></p></form>
 <p class="muted" id="pendingMsg">After you submit the payment, the portal stays <b>pending</b> — it goes live only after OfBuzz approval. Please wait for approval and do not pay again.</p>
@@ -185,14 +185,14 @@
 <section id="faq" style="margin-top:18px"><h2 style="text-align:center">Questions and Answers</h2>
 <div class="grid" id="cfgFaq"></div></section>
 </main>
-<footer><span data-cfg="footerText"></span><br>
+<footer><span data-cfg="footerText">OKS — Ofbuzz Kitty System by OfBuzz Technology. Made for Indian jewellers.</span><br>
 <div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></footer>
 <script src="oks.js"></script>
 <script>
 const STEP_NAMES = ['Owner & Shop','Contact & OTP','Address','Branding & UPI','Scheme','Review'];
 let step = 1, portalLink = '', payString = '';
 const form = $('wizardForm');
-loadPublicConfig().then(() => updatePayScreen());
+loadPublicConfig().then(() => { updatePayScreen(); const pv = $('slugPreview'); if (pv && pv.parentNode) pv.parentNode.firstChild.textContent = 'Customer link: ' + portalUrl('').replace('customer.html?shop=','') + 'customer.html?shop='; });
 $('copyOfbuzzUpi').onclick = () => copyText(cfgUpi(), 'OfBuzz UPI copied');
 
 /* template buttons + select */
@@ -235,6 +235,7 @@ $('clearDraft').onclick = async () => { const r = await askModal('Clear the draf
 loadDraft();
 
 /* wizard navigation + validation */
+let wizardStarted = false;
 function goStep(n) { step = Math.min(6, Math.max(1, n));
   document.querySelectorAll('.wstep').forEach(s => s.classList.toggle('hidden', Number(s.dataset.step) !== step));
   $('stepDots').innerHTML = STEP_NAMES.map((s, i) =>
@@ -244,7 +245,8 @@ function goStep(n) { step = Math.min(6, Math.max(1, n));
   $('nextStep').classList.toggle('hidden', step === 6);
   $('submitWizard').classList.toggle('hidden', step !== 6);
   if (step === 6) renderReview();
-  $('signup').scrollIntoView({ behavior:'smooth', block:'start' }); }
+  if (wizardStarted) $('signup').scrollIntoView({ behavior:'smooth', block:'start' });
+  wizardStarted = true; }
 function markBad(el, msg) { el.classList.add('invalid'); statusMsg(msg); el.focus(); return false; }
 function validateStep(n) {
   document.querySelectorAll('.invalid').forEach(e => e.classList.remove('invalid'));
@@ -299,7 +301,11 @@ $('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.t
   try { await api('signupOtp', { email }); statusMsg('OTP sent to your email.', 'ok'); }
   catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 
-let subPeriod = 'yearly', subGroups = 1, subAmount = null;
+let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
+$('signupCouponMount').innerHTML = couponBoxHtml('signup');
+couponCtrl = bindCouponBox('signup', { tokenKey:'oks_admin_token',
+  getPeriod: () => subPeriod, getGroups: () => subGroups,
+  onChange: () => updatePayScreen() });
 function updatePayScreen(info) {
   const upi = (info && info.ofbuzzUpiId) || cfgUpi();
   const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
@@ -309,17 +315,36 @@ function updatePayScreen(info) {
     el.classList.toggle('selected', el.dataset.periodOption === subPeriod));
   subGroups = Math.min(500, Math.max(1, parseInt($('groupCount').value, 10) || 1));
   const unit = subPeriod === 'monthly' ? m : y;
-  subAmount = unit == null ? null : unit * subGroups;
+  const calc = couponCtrl && couponCtrl.getCalc();
+  const applied = calc && calc.period === subPeriod && Number(calc.groups) === subGroups ? calc : null;
+  const checking = !!(couponCtrl && couponCtrl.isChecking());
+  subAmount = unit == null || checking ? null
+    : applied ? Number(applied.payableAmount) : unit * subGroups;
   $('calcText').textContent = unit == null ? 'Loading price from settings…'
+    : checking ? 'Checking your coupon…'
+    : applied ? money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod + ' = ' +
+        money(applied.originalAmount) + ' - coupon ' + applied.couponCode + ' ' +
+        applied.discountPercent + '% off (' + money(applied.discountAmount) + ')'
     : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
-  $('payAmount').innerHTML = subAmount == null ? spinnerHtml('Loading') : money(subAmount);
-  payString = subAmount == null ? '' : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription');
-  $('payUpi').textContent = upi; $('qrText').textContent = payString || 'Loading price…';
+  $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
+    : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
+  payString = subAmount == null || subAmount === 0 ? ''
+    : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription');
+  $('payUpi').textContent = upi;
+  $('qrText').textContent = checking ? 'Checking your coupon…'
+    : subAmount === 0 ? 'No payment needed — your 100% coupon is claimed. Submit below for OfBuzz approval.'
+    : payString || 'Loading price…';
   $('upiPayBtn').href = payString || '#';
-  $('upiPayBtn').textContent = subAmount == null ? 'Loading price…' : 'Pay ' + money(subAmount) + ' via UPI App';
+  setBtnLabel($('upiPayBtn'), checking ? 'Checking coupon…'
+    : subAmount == null ? 'Loading price…'
+    : subAmount === 0 ? 'No Payment Needed'
+    : 'Pay ' + money(subAmount) + ' via UPI App');
+  const utrLabel = $('utrLabel');
+  if (utrLabel) utrLabel.textContent = subAmount === 0
+    ? 'Subscription UTR (not needed with a 100% coupon)' : 'Subscription UTR *';
 }
-document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updatePayScreen(); });
-$('groupCount').addEventListener('input', () => updatePayScreen());
+document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updatePayScreen(); if (couponCtrl) couponCtrl.revalidate(); });
+$('groupCount').addEventListener('input', () => { updatePayScreen(); if (couponCtrl) couponCtrl.revalidate(); });
 $('copyPayUpi').onclick = () => copyText(cfgUpi(), 'OfBuzz UPI copied');
 $('copyPayString').onclick = () => copyText(payString, 'Payment string copied');
 $('copyPortalLink').onclick = () => copyText(portalLink || portalUrl(form.elements.slug.value), 'Portal link copied');
@@ -350,17 +375,22 @@ form.onsubmit = async (ev) => { ev.preventDefault();
   } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
 $('subForm').onsubmit = async (ev) => { ev.preventDefault();
+  if (couponCtrl && couponCtrl.isChecking()) { statusMsg('Your coupon is being checked. Please wait a moment, then submit.', 'err'); return; }
   const utr = ev.target.elements.utr.value.trim();
-  if (!/^[A-Za-z0-9]{6,40}$/.test(utr)) { markBad(ev.target.elements.utr, 'Enter a valid UTR or reference number.'); return; }
+  if (subAmount !== 0 && !/^[A-Za-z0-9]{6,40}$/.test(utr)) { markBad(ev.target.elements.utr, 'Enter a valid UTR or reference number.'); return; }
   const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
   try {
     if (subAmount == null) { statusMsg('The price is still loading. Please wait a moment, then submit.', 'err'); return; }
-    const payload = { utr, period: subPeriod, groups: subGroups, amount: subAmount };
+    const payload = { utr, period: subPeriod, groups: subGroups, amount: subAmount,
+      couponCode: couponCtrl ? couponCtrl.code() : '',
+      claimId: couponCtrl && couponCtrl.getCalc() ? couponCtrl.getCalc().claimId : '' };
     const shot = ev.target.elements.screenshot.files[0];
     if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
     const d = await api('submitSubscription', payload, 'oks_admin_token');
-    $('pendingMsg').innerHTML = '<b>' + esc(d.message || 'Payment submitted.') +
-      '</b><br>The portal is still pending — it goes live only after OfBuzz approval.';
+    $('pendingMsg').innerHTML = '<b>' + esc(d.message || 'Payment submitted.') + '</b>' +
+      (d.couponCode ? '<br>Coupon <b>' + esc(d.couponCode) + '</b> (' + esc(d.discountPercent) +
+        '% off) is claimed in your name. Final payable: <b>' + money(d.payableAmount) + '</b>.' : '') +
+      '<br>The portal is still pending — it goes live only after OfBuzz approval.';
     statusMsg(d.message || 'Subscription submitted.', 'ok');
   } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false);
 };
