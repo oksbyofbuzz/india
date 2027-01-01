@@ -20,7 +20,7 @@ const num = (v, d) => { const n = Number(v); return isFinite(n) ? n : (d || 0); 
 const todayStr = () => new Date().toLocaleDateString('en-IN', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
 function greeting(name) { const h = new Date().getHours();
   const g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  return g + (name ? ', ' + name : '') + ' · ' + todayStr(); }
+  return g + (name ? ', ' + name : ''); }
 
 /* ---------- config (Sheet-driven, fallbacks only) ---------- */
 const CFG_FALLBACK = {
@@ -123,8 +123,9 @@ function showCfgNotice() {
 }
 function applyConfig() {
   document.querySelectorAll('[data-cfg]').forEach(el => { const v = cfgGet(el.dataset.cfg);
-    if (v !== '' && !looksHindi(v)) el.textContent = v; });
-  document.querySelectorAll('[data-cfg-logo]').forEach(el => { el.onerror = () => { el.onerror = null; el.src = CFG_FALLBACK.logoUrl; }; el.src = cfgGet('logoUrl','logo') || CFG_FALLBACK.logoUrl; el.alt = cfgGet('brandName','oksName','name') || 'OKS'; });
+    if (v !== '' && !looksHindi(v)) { const ic = el.querySelector('.ic');
+      el.textContent = v; if (ic) el.prepend(ic); } });
+  document.querySelectorAll('[data-cfg-logo]').forEach(el => { if (el.dataset.tenantLogo) return; el.onerror = () => { el.onerror = null; el.src = CFG_FALLBACK.logoUrl; }; el.src = cfgGet('logoUrl','logo') || CFG_FALLBACK.logoUrl; el.alt = cfgGet('brandName','oksName','name') || 'OKS'; });
   document.querySelectorAll('[data-cfg-price]').forEach(el => { el.innerHTML = pricingHtml(); });
   document.querySelectorAll('[data-cfg-upi]').forEach(el => { el.textContent = cfgUpi(); });
   document.querySelectorAll('[data-cfg-support]').forEach(el => {
@@ -200,6 +201,7 @@ const ICON_PATHS = {
   sparkles:'<path d="M12 3l1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1" fill="currentColor"/>',
   queue:'<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/>',
+  ticket:'<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2.5 2.5 0 0 0 0 5v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1a2.5 2.5 0 0 0 0-5V8Z"/><path d="M13 6v2M13 11v2M13 16v2"/>',
   compass:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>'
 };
 function icon(name, cls) {
@@ -219,7 +221,7 @@ const ICON_RULES = [
   [/lucky|draw|winner|win/i,'trophy'],[/gift|bonus/i,'gift'],[/settlement|maturity/i,'banknote'],
   [/export|download/i,'download'],[/backup|upload|screenshot|document|photo|logo/i,'upload'],
   [/setting|manage|more|config/i,'gear'],[/audit|history|statement|record|log/i,'file'],
-  [/search|filter/i,'search'],[/delete|remove|archive|reject|suspend|clear/i,'trash'],
+  [/search|filter/i,'search'],[/delete|remove|archive|reject|suspend|clear/i,'trash'],[/coupon|promo|discount/i,'ticket'],
   [/edit|update|change|rename/i,'edit'],[/approve|activate|verify|confirm|save|submit|continue|yes/i,'check'],
   [/copy/i,'copy'],[/print/i,'print'],[/pay|upi|wallet|payment|deposit|price|pricing|subscription/i,'wallet'],
   [/login|password|mpin|otp|lock|secure/i,'lock'],[/view|open|passbook|detail/i,'eye'],
@@ -234,6 +236,7 @@ function iconForText(text) {
 function decorateIcons(root) {
   (root || document).querySelectorAll('button, a.btn, .tabs button, .bottom-nav button').forEach((el) => {
     if (el.dataset.iconDone) return;
+    if (el.querySelector('.ic')) { el.dataset.iconDone = '1'; el.classList.add('has-ic'); return; }
     el.dataset.iconDone = '1';
     const name = el.dataset.icon || iconForText(el.textContent || '');
     el.insertAdjacentHTML('afterbegin', icon(name));
@@ -395,9 +398,16 @@ function upiLink(upiId, name, amount, note) {
   return 'upi://pay?pa=' + encodeURIComponent(upiId || '') + '&pn=' + encodeURIComponent(name || '') +
     '&am=' + encodeURIComponent(amount || '') + '&cu=INR&tn=' + encodeURIComponent(note || '');
 }
+function setBtnLabel(el, label) { if (!el) return;
+  const ic = el.querySelector('.ic'); el.textContent = label; if (ic) el.prepend(ic); }
+function humanize(v) { return String(v || '').replace(/([a-z])([A-Z])/g, '$1 $2')
+  .replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()); }
+function fmtDate(v) { const s = String(v || '').slice(0, 10); if (!s) return '-';
+  const d = new Date(s + 'T00:00:00'); return isNaN(d) ? s :
+    d.toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }); }
 function badge(status) {
   const s = String(status || ''); const cls = ['approved','active','completed','settled'].includes(s) ? 'ok' :
-    ['rejected','suspended','deleted','closed-early','archived','inactive'].includes(s) ? 'bad' : 'pending';
+    ['rejected','suspended','deleted','closed-early','archived','inactive','expired'].includes(s) ? 'bad' : 'pending';
   return '<span class="badge ' + cls + '">' + esc(s || '-') + '</span>';
 }
 function table(headers, rowsHtml) {
@@ -420,6 +430,106 @@ function pageSlice(list, page, per) { return list.slice((page - 1) * per, page *
 function purityLabel(o) { if (!o) return '';
   const p = o.purity || o.ratePurity || o.kt || ''; const u = o.rateUnit || '';
   return (p ? esc(p) + 'kt' : '') + (u ? ' · per ' + esc(u === '10g' ? '10g' : u === '1g' ? 'gram' : u) : ''); }
+
+
+/* ---------- subscription coupon box (instant claim) ----------
+   Apply sends the code to the server, which validates it against the
+   database price and locks the claim for this jeweller at once. The
+   discount % and final payable shown here always come from the server. */
+function couponBoxHtml(prefix) {
+  return '<div class="coupon-box" id="' + prefix + 'CouponBox">' +
+    '<label for="' + prefix + 'CouponCode">Coupon Code (if you have one)</label>' +
+    '<div class="coupon-row"><input id="' + prefix + 'CouponCode" maxlength="40" ' +
+    'placeholder="Enter coupon code" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+    '<button type="button" class="secondary" id="' + prefix + 'CouponApply">Apply Coupon</button>' +
+    '<button type="button" class="secondary hidden" id="' + prefix + 'CouponRemove">Remove Coupon</button></div>' +
+    '<div id="' + prefix + 'CouponResult" aria-live="polite"></div></div>';
+}
+function bindCouponBox(prefix, opts) {
+  const input = $(prefix + 'CouponCode'), applyBtn = $(prefix + 'CouponApply'),
+    removeBtn = $(prefix + 'CouponRemove'), result = $(prefix + 'CouponResult');
+  let calc = null, checking = false, seq = 0, timer = null;
+  function changed() { if (opts.onChange) opts.onChange(); }
+  function claimTillText() {
+    if (!calc || !calc.claimExpiresAt) return '';
+    const d = new Date(calc.claimExpiresAt);
+    return isNaN(d) ? '' : ' Claim reserved for you until ' +
+      d.toLocaleString('en-IN', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }) +
+      ' — submit the payment before that to keep it.';
+  }
+  function renderSuccess() {
+    result.innerHTML = '<div class="coupon-success">' + icon('check', 'coupon-ic') + '<div>' +
+      '<b>Coupon claimed: ' + esc(calc.couponCode) + ' — ' + esc(calc.discountPercent) + '% off</b>' +
+      '<div class="coupon-lines"><span>Original price</span><b>' + money(calc.originalAmount) + '</b>' +
+      '<span>Coupon discount</span><b>- ' + money(calc.discountAmount) + '</b>' +
+      '<span>Final payable</span><b>' + money(calc.payableAmount) + '</b></div>' +
+      '<small>Your discount is locked for you.' + esc(claimTillText()) +
+      (Number(calc.payableAmount) === 0
+        ? ' No payment is needed — just submit for OfBuzz approval.'
+        : ' Pay the final payable amount, then submit the UTR.') + '</small></div></div>';
+    input.readOnly = true;
+    applyBtn.classList.add('hidden'); removeBtn.classList.remove('hidden');
+  }
+  function renderError(msg) {
+    result.innerHTML = '<p class="coupon-error">' + icon('warning', 'coupon-ic') +
+      '<span>' + esc(msg) + '</span></p>';
+    input.readOnly = false;
+    applyBtn.classList.remove('hidden'); removeBtn.classList.add('hidden');
+  }
+  async function claim(code) {
+    return api('claimCoupon', { couponCode: code, period: opts.getPeriod(), groups: opts.getGroups() },
+      opts.tokenKey);
+  }
+  async function apply() {
+    const code = input.value.trim().toUpperCase();
+    if (!code) { statusMsg('Enter a coupon code first.'); input.focus(); return; }
+    checking = true; changed(); busy(applyBtn, true, 'Claiming…');
+    try {
+      calc = await claim(code);
+      input.value = calc.couponCode;
+      renderSuccess();
+      statusMsg('Coupon claimed. ' + calc.discountPercent + '% discount locked — final payable ' +
+        money(calc.payableAmount) + '.', 'ok');
+    } catch (e) { calc = null; renderError(e.message); statusMsg(e.message, 'err'); }
+    checking = false; busy(applyBtn, false); changed();
+  }
+  async function remove() {
+    checking = true; changed(); busy(removeBtn, true, 'Removing…');
+    try {
+      await api('releaseCoupon', { couponCode: calc ? calc.couponCode : input.value.trim(),
+        claimId: calc ? calc.claimId : '' }, opts.tokenKey);
+      calc = null; input.value = ''; result.innerHTML = '';
+      input.readOnly = false;
+      applyBtn.classList.remove('hidden'); removeBtn.classList.add('hidden');
+      statusMsg('Coupon removed. The claim has been released.');
+    } catch (e) { statusMsg(e.message, 'err'); }
+    checking = false; busy(removeBtn, false); changed();
+  }
+  function revalidate() {
+    if (!calc) return;
+    const mySeq = ++seq;
+    checking = true; changed();
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        const d = await claim(calc.couponCode);
+        if (mySeq !== seq) return;
+        calc = d; renderSuccess();
+      } catch (e) {
+        if (mySeq !== seq) return;
+        calc = null; renderError(e.message); statusMsg(e.message, 'err');
+      }
+      checking = false; changed();
+    }, 350);
+  }
+  applyBtn.onclick = apply;
+  removeBtn.onclick = remove;
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); if (!calc) apply(); } });
+  input.addEventListener('input', () => { if (!calc) input.value = input.value.toUpperCase(); });
+  return { getCalc: () => calc, isChecking: () => checking, revalidate,
+    code: () => (calc ? calc.couponCode : '') };
+}
 
 /* ---------- support widget (rule-based, no external API) ---------- */
 const OKS_KB = [
@@ -453,10 +563,18 @@ function pricingAnswer() {
   const parts = [];
   if (y != null) parts.push(money(y) + ' per group per year');
   if (m != null) parts.push(money(m) + ' per group per month');
-  return 'OKS subscription: ' + parts.join(', or ') + '. Choose monthly or yearly billing and the number of groups you need; the total is price x groups. Members are unlimited. Pay on the OfBuzz UPI, submit the UTR, and the portal goes live or renews after approval.';
+  return 'OKS subscription: ' + parts.join(', or ') + '. Choose monthly or yearly billing and the number of groups you need; the total is price x groups. Members are unlimited. If you have a coupon code, apply it on the payment screen and your discount and final payable will show at once. Pay on the OfBuzz UPI, submit the UTR, and the portal goes live or renews after approval.';
+}
+function couponAnswer() {
+  return 'Using a coupon code: on the subscription payment screen, enter your coupon code and tap Apply Coupon. ' +
+    'Your discount and final payable amount show at once and the coupon is claimed and reserved in your name. ' +
+    'Tap Remove Coupon to release it. One coupon can be used only once by one jeweller, and the portal still goes ' +
+    'live or renews only after OfBuzz approval. If your code is not working, tap the Support button and ask us.';
 }
 function supportAnswer(q) {
   const s = String(q || '').toLowerCase();
+  if (['coupon','promo code','discount code','offer code'].some(k => s.includes(k)))
+    return couponAnswer();
   if (['price','pricing','subscription','charge','fees','cost','renew','expiry','per group','monthly','yearly'].some(k => s.includes(k)))
     return pricingAnswer();
   const faq = parseListCfg(cfgGet('faqJson','faq'));
@@ -471,13 +589,13 @@ function supportAnswer(q) {
   return 'I can only help with OKS. Please tap the Support button or the Book a Demo button on this page.';
 }
 function initSupport() {
-  if ($('supportFab')) return;
+  if ($('supportFab') || window.OKS_NO_SUPPORT) return;
   const fab = document.createElement('button'); fab.id = 'supportFab'; fab.type = 'button';
   fab.innerHTML = icon('chat','fab-ic') + '<span>OKS Help</span>'; fab.dataset.iconDone = '1'; fab.setAttribute('aria-label', 'OKS support help');
   const panel = document.createElement('div'); panel.id = 'supportPanel'; panel.className = 'hidden';
   panel.innerHTML = '<div class="support-head"><b>'+icon('chat')+' OKS Support</b><button type="button" class="small secondary" id="supportClose">Close</button></div>' +
-    '<div id="supportLog"><div class="chat bot">Hello! I can only help with OKS — onboarding, plans, payment approval, MPIN, purity and rate, and subscription.</div></div>' +
-    '<div class="chips">' + ['How does onboarding work?','How do I create an 11+1 plan?','How do I approve a payment?','I forgot my MPIN','Purity and rate settings','Subscription price','I want a demo']
+    '<div id="supportLog"><div class="chat bot">Hello! I can only help with OKS — onboarding, plans, payment approval, MPIN, purity and rate, subscription and coupon codes.</div></div>' +
+    '<div class="chips">' + ['How does onboarding work?','How do I create an 11+1 plan?','How do I approve a payment?','I forgot my MPIN','Purity and rate settings','Subscription price','How do I use a coupon code?','I want a demo']
       .map(c => '<button type="button" class="chip">' + esc(c) + '</button>').join('') + '</div>' +
     '<form id="supportForm"><input id="supportInput" placeholder="Ask about OKS…" autocomplete="off"><button type="submit" class="small">Send</button></form>' +
     '<p class="support-foot"><a class="btn small secondary" data-cfg-demo href="tel:' +
