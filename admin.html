@@ -28,7 +28,7 @@
 </section>
 </main>
 <nav class="bottom-nav hidden" id="bottomNav"></nav>
-<footer><span data-cfg="footerText"></span></footer>
+<footer><span data-cfg="footerText">OKS — Ofbuzz Kitty System by OfBuzz Technology. Made for Indian jewellers.</span></footer>
 <script src="oks.js"></script>
 <script>
 const TOKEN = 'oks_admin_token';
@@ -50,7 +50,7 @@ async function openPanel() {
   const me = await api('me', {}, TOKEN); tenant = me.tenant; user = me.user;
   $('loginCard').classList.add('hidden'); $('panel').classList.remove('hidden');
   $('logout').classList.remove('hidden');
-  $('bottomNav').classList.remove('hidden');
+  $('bottomNav').classList.remove('hidden'); document.body.classList.add('has-bottom-nav');
   applyTenant(); renderSubBanner();
   $('tabs').innerHTML = TABS.map(t => '<button type="button" data-tab="' + esc(t) + '">' + esc(t) + '</button>').join('');
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => gotoTab(b.dataset.tab));
@@ -60,7 +60,7 @@ async function openPanel() {
 }
 function applyTenant() { if (!tenant) return;
   $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Jeweller Panel') + '</small>';
-  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) $('shopLogo').src = tenant.logoUrl;
+  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) { $('shopLogo').src = tenant.logoUrl; $('shopLogo').dataset.tenantLogo = '1'; }
   if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
     document.documentElement.style.setProperty('--brand', tenant.color);
     document.documentElement.style.setProperty('--brand2', tenant.color); }
@@ -75,7 +75,7 @@ function gotoTab(tab) { currentTab = tab;
   showTab(tab).catch(e => { $('tabBody').innerHTML = '<div class="card">' + emptyState(e.message) +
     '<p style="text-align:center"><button type="button" class="secondary" onclick="gotoTab(currentTab)">Retry</button></p></div>'; });
 }
-let subPeriod = 'yearly', subGroups = 1, subAmount = null;
+let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
 function renderSubBanner() { if (!tenant) return;
   const active = tenant.subscriptionStatus === 'active' && new Date(tenant.subscriptionExpiry) > new Date();
   const upi = cfgUpi();
@@ -83,8 +83,12 @@ function renderSubBanner() { if (!tenant) return;
   $('subBanner').innerHTML = portalCardHtml(tenant) +
     (pending ? '<p class="muted" style="margin-top:12px">Payment waiting for OfBuzz approval: <b>' +
       esc(tenant.pendingPeriod || '') + ', ' + esc(tenant.pendingGroups || '') + ' group(s), ' +
-      money(tenant.pendingAmount) + '</b>. Please do not pay again for the same plan.</p>' : '') +
-    '<form id="subForm" style="margin-top:14px"><h3>' + (active ? 'Renew or add groups' : 'Activate your subscription') + '</h3>' +
+      money(tenant.pendingAmount) + '</b>' +
+      (tenant.pendingCouponCode ? ' with coupon <b>' + esc(tenant.pendingCouponCode) + '</b> (' +
+        esc(tenant.pendingCouponPercent) + '% off, claimed in your name)' : '') +
+      '. Please do not pay again for the same plan.</p>' : '') +
+    '<details class="sub-details"' + (active && !pending ? '' : ' open') + '><summary>' + (active ? 'Renew or add groups' : 'Activate your subscription') + '</summary>' +
+    '<form id="subForm" style="margin-top:14px">' +
     '<div class="plan-picker">' +
     '<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly">' +
     '<span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span>' +
@@ -95,6 +99,7 @@ function renderSubBanner() { if (!tenant) return;
     '<label>Total groups you need</label><input id="groupCount" type="number" min="1" max="500" value="' +
     esc(Math.max(1, Number(tenant.subscriptionGroups) || Number(tenant.groupLimit) || 1)) + '" inputmode="numeric">' +
     '<div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>' +
+    couponBoxHtml('renew') +
     '<p class="muted">Pay on the OfBuzz UPI <b>' + esc(upi) + '</b>, then submit the UTR and screenshot. ' +
     (active ? 'Your current plan stays active while OfBuzz verifies the payment.'
             : 'The portal goes live after OfBuzz approval.') + ' Unlimited members.</p>' +
@@ -102,11 +107,14 @@ function renderSubBanner() { if (!tenant) return;
     '<button type="button" class="small secondary" id="copySubUpi">Copy UPI</button>' +
     '<button type="button" class="small secondary" id="copySubString">Copy Payment String</button></p>' +
     '<div class="qr-text" id="subQrText">Loading price…</div><div class="row">' +
-    '<div><label>UTR</label><input name="utr" placeholder="UTR" required></div>' +
+    '<div><label id="renewUtrLabel">UTR</label><input name="utr" placeholder="UTR"></div>' +
     '<div><label>Screenshot (optional)</label><input name="screenshot" type="file" accept="image/*,application/pdf"></div></div>' +
     '<p><button type="submit">Submit Subscription Payment</button>' +
-    '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form>';
+    '<button type="button" class="secondary" id="retrySetup">Retry Data Setup</button></p></form></details>';
   let payLink = '';
+  couponCtrl = bindCouponBox('renew', { tokenKey: TOKEN,
+    getPeriod: () => subPeriod, getGroups: () => subGroups,
+    onChange: () => updateCalc() });
   const updateCalc = () => {
     const m = cfgPricePerGroup('monthly'), y = cfgPricePerGroup('yearly');
     $('monthlyPrice').innerHTML = m == null ? spinnerHtml('Loading') : money(m);
@@ -115,25 +123,47 @@ function renderSubBanner() { if (!tenant) return;
       el.classList.toggle('selected', el.dataset.periodOption === subPeriod));
     subGroups = Math.min(500, Math.max(1, parseInt($('groupCount').value, 10) || 1));
     const unit = subPeriod === 'monthly' ? m : y;
-    subAmount = unit == null ? null : unit * subGroups;
+    const calc = couponCtrl && couponCtrl.getCalc();
+    const applied = calc && calc.period === subPeriod && Number(calc.groups) === subGroups ? calc : null;
+    const checking = !!(couponCtrl && couponCtrl.isChecking());
+    subAmount = unit == null || checking ? null
+      : applied ? Number(applied.payableAmount) : unit * subGroups;
     $('calcText').textContent = unit == null ? 'Loading price from settings…'
+      : checking ? 'Checking your coupon…'
+      : applied ? money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod + ' = ' +
+          money(applied.originalAmount) + ' - coupon ' + applied.couponCode + ' ' +
+          applied.discountPercent + '% off (' + money(applied.discountAmount) + ')'
       : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
-    $('payAmount').innerHTML = subAmount == null ? spinnerHtml('Loading') : money(subAmount);
-    payLink = subAmount == null ? '' : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription ' + tenant.slug);
+    $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
+      : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
+    payLink = subAmount == null || subAmount === 0 ? ''
+      : upiLink(upi, cfgGet('payeeName') || 'OfBuzz Technology', subAmount, 'OKS subscription ' + tenant.slug);
     $('payUpiBtn').href = payLink || '#';
-    $('payUpiBtn').textContent = subAmount == null ? 'Loading price…' : 'Pay ' + money(subAmount) + ' via UPI App';
-    $('subQrText').textContent = payLink || 'Loading price…';
+    setBtnLabel($('payUpiBtn'), checking ? 'Checking coupon…'
+      : subAmount == null ? 'Loading price…'
+      : subAmount === 0 ? 'No Payment Needed'
+      : 'Pay ' + money(subAmount) + ' via UPI App');
+    $('subQrText').textContent = checking ? 'Checking your coupon…'
+      : subAmount === 0 ? 'No payment needed — your 100% coupon is claimed. Submit below for OfBuzz approval.'
+      : payLink || 'Loading price…';
+    const utrLabel = $('renewUtrLabel');
+    if (utrLabel) utrLabel.textContent = subAmount === 0 ? 'UTR (not needed with a 100% coupon)' : 'UTR';
   };
-  document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updateCalc(); });
-  $('groupCount').addEventListener('input', updateCalc);
+  document.querySelectorAll('input[name=subPeriod]').forEach(r => r.onchange = () => { subPeriod = r.value; updateCalc(); if (couponCtrl) couponCtrl.revalidate(); });
+  $('groupCount').addEventListener('input', () => { updateCalc(); if (couponCtrl) couponCtrl.revalidate(); });
   updateCalc();
   const f = $('subForm');
   $('copySubUpi').onclick = () => copyText(upi, 'OfBuzz UPI copied');
   $('copySubString').onclick = () => copyText(payLink, 'Payment string copied');
   f.onsubmit = async (ev) => { ev.preventDefault();
+    if (couponCtrl && couponCtrl.isChecking()) { statusMsg('Your coupon is being checked. Please wait a moment, then submit.', 'err'); return; }
     if (subAmount == null) { statusMsg('The price is still loading. Please wait a moment, then submit.', 'err'); return; }
+    if (subAmount !== 0 && !/^[A-Za-z0-9]{6,40}$/.test(ev.target.elements.utr.value.trim())) {
+      statusMsg('Enter a valid UTR or reference number.', 'err'); ev.target.elements.utr.focus(); return; }
     const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
-    try { const payload = { utr: ev.target.elements.utr.value.trim(), period: subPeriod, groups: subGroups, amount: subAmount };
+    try { const payload = { utr: ev.target.elements.utr.value.trim(), period: subPeriod, groups: subGroups, amount: subAmount,
+        couponCode: couponCtrl ? couponCtrl.code() : '',
+        claimId: couponCtrl && couponCtrl.getCalc() ? couponCtrl.getCalc().claimId : '' };
       const shot = ev.target.elements.screenshot.files[0];
       if (shot) { const p = await filePayload(shot); Object.assign(payload, prefixedPayload('screenshot', p), p); }
       const d = await api('submitSubscription', payload, TOKEN);
@@ -163,6 +193,9 @@ function selectField(label, name, options) {
 function purityField(name) { return selectField('Gold Purity', name || 'purity',
   [['22','22kt'],['24','24kt'],['18','18kt'],['custom','Custom (value below)']]) +
   field('Custom Purity kt (only for custom)','customPurity','number'); }
+function permText(v) { try { const o = typeof v === 'string' ? JSON.parse(v || '{}') : (v || {});
+    const list = Object.keys(o).filter(k => o[k]).map(humanize); return list.length ? list.join(', ') : '-';
+  } catch (e) { return v || '-'; } }
 function resolvePurity(f) { const p = f.purity === 'custom' ? f.customPurity : f.purity;
   delete f.customPurity; if (p) { f.purity = p; f.ratePurity = p; } return f; }
 
@@ -210,24 +243,24 @@ async function showTab(tab) {
       '<form id="planForm"><input type="hidden" name="id"><div class="row">' +
       field('Plan Name','name','text',true) + '<div><label>Group</label><select name="groupId">' + groupOptions() + '</select></div>' +
       field('Pay Months (member pays)','payMonths','number') + field('Bonus Months (jeweller gives)','bonusMonths','number') +
-      selectField('Installment Type','installmentType',['fixed','flexible','minimum','multiple']) +
+      selectField('Installment Type','installmentType',[['fixed','Fixed amount'],['flexible','Customer chooses amount'],['minimum','Minimum amount'],['multiple','Multiples of base amount']]) +
       field('Installment Amount ₹','installmentAmount','number') + field('Minimum Amount ₹','minAmount','number') +
-      selectField('Bonus Type','bonusType',['installments','fixed','percentTotal','makingDiscount']) +
+      selectField('Bonus Type','bonusType',[['installments','Bonus installments'],['fixed','Fixed amount'],['percentTotal','Percent of total'],['makingDiscount','Making-charge discount']]) +
       field('Bonus Value (% / ₹)','bonusValue','number') +
-      selectField('Gift','giftType',['none','amount','item']) + field('Gift Value ₹','giftValue','number') +
+      selectField('Gift','giftType',[['none','No gift'],['amount','Gift amount'],['item','Gift item']]) + field('Gift Value ₹','giftValue','number') +
       selectField('Lucky Draw','drawEnabled',[['false','No'],['true','Yes']]) +
-      selectField('Draw Type','drawType',['tiers','remainingPaid','halfAfterWin','fixedPrize','multiple']) +
+      selectField('Draw Type','drawType',[['tiers','Winner benefit tiers (1x/2x/3x)'],['remainingPaid','Remaining installments paid by jeweller'],['halfAfterWin','Half installment after win'],['fixedPrize','Fixed prize'],['multiple','Multiple winners']]) +
       field('Winner 1x Benefit ₹','win1','number') + field('Winner 2x Benefit ₹','win2','number') +
       field('Winner 3x+ Benefit ₹','win3','number') + field('Non-Winner Benefit ₹','nonWinner','number') +
       selectField('Repeat Win Allowed','repeatWin',[['true','Yes'],['false','No']]) +
       field('Draw Cutoff Day','drawCutoffDay','number') + field('Batch Member Limit (0=unlimited)','batchLimit','number') +
-      selectField('Gold Rate Booking','rateMode',['everyPayment','maturity','average','lock']) +
+      selectField('Gold Rate Booking','rateMode',[['everyPayment','Book grams on every payment'],['maturity','Rate at kitty completion'],['average','Average rate'],['lock','Rate locked at joining']]) +
       purityField('purity') +
       selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
       field('Making Charge Discount %','makingDiscount','number') +
       field('Missed Limit (plan closes)','missedLimit','number') +
-      selectField('Early Exit','earlyExitRule',['noBenefit','fullBenefit','partialBenefit']) +
-      selectField('Redemption','redemptionType',['jewellery','jewelleryCoin','coin','any']) +
+      selectField('Early Exit','earlyExitRule',[['noBenefit','No benefit'],['fullBenefit','Full benefit'],['partialBenefit','Partial benefit']]) +
+      selectField('Redemption','redemptionType',[['jewellery','Jewellery only'],['jewelleryCoin','Jewellery or coin'],['coin','Coin / bar'],['any','Any']]) +
       field('Redemption Window Days','redemptionWindowDays','number') +
       selectField('Cash Refund','cashRefund',[['false','No'],['true','Yes']]) +
       field('Late Rule','lateRule','text') + '</div>' +
@@ -239,9 +272,9 @@ async function showTab(tab) {
       const list = plans.filter(p => !query || String(p.name).toLowerCase().includes(query));
       $('planList').innerHTML = table(['Name','Scheme','Amount','Purity','Draw','Rate Mode','Status','Action'],
         pageSlice(list, page, 10).map(p => '<tr>' + td('Name','<b>' + esc(p.name) + '</b>') +
-          td('Scheme', esc(p.payMonths) + '+' + esc(p.bonusMonths)) + td('Amount', money(p.installmentAmount)) +
+          td('Scheme', esc(p.payMonths) + '+' + esc(p.bonusMonths)) + td('Amount', (p.installmentType === 'flexible' || p.installmentType === 'minimum') && Number(p.minAmount) > 0 ? 'Customer chooses · min ' + money(p.minAmount) : money(p.installmentAmount)) +
           td('Purity', purityLabel(p) || '-') +
-          td('Draw', String(p.drawEnabled) === 'true' ? esc(p.drawType) : 'No') + td('Rate Mode', esc(p.rateMode)) +
+          td('Draw', String(p.drawEnabled) === 'true' ? humanize(p.drawType) : 'No') + td('Rate Mode', humanize(p.rateMode)) +
           td('Status', badge(p.status)) +
           td('Action','<button type="button" class="small secondary" data-edit-plan="' + esc(p.id) + '">Edit</button>' +
           '<button type="button" class="small secondary" data-plan-status="' + esc(p.id) + '">' + (p.status === 'active' ? 'Deactivate' : 'Activate') + '</button>' +
@@ -292,7 +325,7 @@ async function showTab(tab) {
     const renderGroups = () => {
       const list = groups.filter(g => !query || String(g.name).toLowerCase().includes(query));
       $('groupList').innerHTML = table(['Name','Number','Status','Action'],
-        pageSlice(list, page, 10).map(g => '<tr>' + td('Name','<b>' + esc(g.name) + '</b>') + td('Number', esc(g.number)) +
+        pageSlice(list, page, 10).map(g => '<tr>' + td('Name','<b>' + esc(g.name) + '</b>') + td('Number', esc(g.number || '-')) +
           td('Status', badge(g.status)) +
           td('Action','<button type="button" class="small secondary" data-group-status="' + esc(g.id) + '">' + (g.status === 'active' ? 'Deactivate' : 'Activate') + '</button>' +
           '<button type="button" class="small danger" data-group-archive="' + esc(g.id) + '">Archive</button>') + '</tr>').join('')) +
@@ -395,8 +428,8 @@ async function showTab(tab) {
     body.innerHTML = '<div class="card"><h3>Payment Verification Queue</h3>' +
       '<p class="muted">Set the rate and Review first, then Approve. Grams are calculated from purity and rate.</p>' +
       '<div class="row"><div><label>Search</label><input id="queueSearch" placeholder="Member / UTR / account"></div>' +
-      '<div><label>Status</label><select id="queueStatus"><option value="">All</option><option>pending</option>' +
-      '<option>reviewed</option><option>approved</option><option>rejected</option></select></div></div>' +
+      '<div><label>Status</label><select id="queueStatus"><option value="">All</option><option value="pending">Pending</option>' +
+      '<option value="reviewed">Reviewed</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div></div>' +
       '<div id="queueList" style="margin-top:12px"></div></div>';
     const render = () => {
       const list = all.filter(t => (!statusFilter || t.status === statusFilter) &&
@@ -406,11 +439,14 @@ async function showTab(tab) {
           td('Month', esc(t.month)) + td('Amount', money(t.amount)) + td('UTR', esc(t.utr)) +
           td('Screenshot', t.screenshotUrl ? '<button type="button" class="small secondary" data-file="' + esc(t.screenshotUrl) + '">View</button>' : '-') +
           td('Purity', purityLabel(t) || purityLabel(tenant) || '-') + td('Status', badge(t.status)) +
-          td('Rate','<input type="number" id="rate-' + esc(t.id) + '" value="' + esc(t.rateApplied || '') + '" style="width:110px" placeholder="Rate">') +
-          td('Action','<button type="button" class="small secondary" data-review="' + esc(t.id) + '">Set Rate</button>' +
-          '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
-          '<button type="button" class="small secondary" data-edit-tx="' + esc(t.id) + '">Edit</button>' +
-          '<button type="button" class="small danger" data-reject="' + esc(t.id) + '">Reject</button>') + '</tr>').join('')) +
+          td('Rate', (t.status === 'approved' || t.status === 'rejected') ? esc(t.rateApplied || '-') :
+            '<input type="number" id="rate-' + esc(t.id) + '" value="' + esc(t.rateApplied || '') + '" style="width:110px" placeholder="Rate">') +
+          td('Action', (t.status === 'approved' || t.status === 'rejected')
+            ? '<button type="button" class="small secondary" data-edit-tx="' + esc(t.id) + '">Edit</button>'
+            : '<button type="button" class="small secondary" data-review="' + esc(t.id) + '">Set Rate</button>' +
+              '<button type="button" class="small" data-approve="' + esc(t.id) + '">Approve</button>' +
+              '<button type="button" class="small secondary" data-edit-tx="' + esc(t.id) + '">Edit</button>' +
+              '<button type="button" class="small danger" data-reject="' + esc(t.id) + '">Reject</button>') + '</tr>').join('')) +
         pagerHtml('queue', page, list.length, 10);
       bindPager('queue', (p) => { page = p; render(); }); bindQueue(all);
     };
@@ -490,11 +526,11 @@ async function showTab(tab) {
     const perms = ['members','plans','approve','finalApprove','settlements','referrals','export','edit'];
     body.innerHTML = '<div class="card"><h3>Staff Users & Permissions</h3><form id="staffForm"><div class="row">' +
       field('Staff Name','name','text',true) + field('Email','email','email',true) + field('Password','password','password',true) +
-      '</div><p>' + perms.map(p => '<label style="display:inline-block;margin-right:14px"><input type="checkbox" name="perm_' + p + '" style="width:auto"> ' + p + '</label>').join('') + '</p>' +
+      '</div><p>' + perms.map(p => '<label style="display:inline-block;margin-right:14px"><input type="checkbox" name="perm_' + p + '" style="width:auto"> ' + humanize(p) + '</label>').join('') + '</p>' +
       '<button type="submit">Add Staff</button></form><div id="staffList"></div></div>';
     const render = () => { $('staffList').innerHTML = table(['Name','Email','Role','Permissions','Status'],
       pageSlice(all, page, 10).map(u => '<tr>' + td('Name','<b>' + esc(u.name) + '</b>') + td('Email', esc(u.email)) +
-        td('Role', esc(u.role)) + td('Permissions', esc(u.permissions)) + td('Status', badge(u.status)) + '</tr>').join('')) +
+        td('Role', esc(u.role)) + td('Permissions', esc(permText(u.permissions))) + td('Status', badge(u.status)) + '</tr>').join('')) +
       pagerHtml('staff', page, all.length, 10);
       bindPager('staff', (p) => { page = p; render(); }); };
     render();
@@ -511,7 +547,7 @@ async function showTab(tab) {
     let rPage = 1, hPage = 1;
     body.innerHTML = '<div class="card"><h3>Process Settlement / Early Closure</h3><form id="settleForm"><div class="row">' +
       '<div><label>Member</label><select name="memberId">' + memberOptions() + '</select></div>' +
-      selectField('Type','type',['maturity','early']) + field('Gold Rate','rate','number') +
+      selectField('Type','type',[['maturity','Maturity'],['early','Early closure']]) + field('Gold Rate','rate','number') +
       purityField('purity') + selectField('Rate Unit','rateUnit',[['10g','Per 10 gram'],['1g','Per gram']]) +
       field('Settled Grams (blank = full)','settledGrams','number') + field('Remarks','remarks','text') +
       '</div><button type="submit">Process Settlement</button></form><div id="settleResult"></div></div>' +
@@ -520,15 +556,15 @@ async function showTab(tab) {
     const renderReq = () => { const all = req.items || [];
       $('reqList').innerHTML = table(['Account','Name','Note','Status','Date'],
         pageSlice(all, rPage, 10).map(r => '<tr>' + td('Account', esc(r.accountCode)) + td('Name','<b>' + esc(r.memberName) + '</b>') +
-          td('Note', esc(r.note)) + td('Status', badge(r.status)) + td('Date', esc(String(r.createdAt || '').slice(0,10))) + '</tr>').join('')) +
+          td('Note', esc(r.note)) + td('Status', badge(r.status)) + td('Date', fmtDate(r.createdAt)) + '</tr>').join('')) +
         pagerHtml('reqs', rPage, all.length, 10);
       bindPager('reqs', (p) => { rPage = p; renderReq(); }); };
     const renderHist = () => { const all = hist.items || [];
       $('histList').innerHTML = table(['Account','Name','Type','Paid','Benefit','Total','Grams','Purity','Date'],
         pageSlice(all, hPage, 10).map(r => '<tr>' + td('Account', esc(r.accountCode)) + td('Name','<b>' + esc(r.memberName) + '</b>') +
-          td('Type', esc(r.type)) + td('Paid', money(r.paidAmount)) + td('Benefit', money(r.benefitAmount)) +
+          td('Type', humanize(r.type)) + td('Paid', money(r.paidAmount)) + td('Benefit', money(r.benefitAmount)) +
           td('Total', money(r.totalValue)) + td('Grams', esc(r.grams)) + td('Purity', purityLabel(r) || '-') +
-          td('Date', esc(String(r.createdAt || '').slice(0,10))) + '</tr>').join('')) +
+          td('Date', fmtDate(r.createdAt)) + '</tr>').join('')) +
         pagerHtml('hist', hPage, all.length, 10);
       bindPager('hist', (p) => { hPage = p; renderHist(); }); };
     renderReq(); renderHist();
@@ -547,8 +583,8 @@ async function showTab(tab) {
     body.innerHTML = '<div class="card"><h3>Export Data</h3>' +
       '<label>Format</label><select id="exportFormat"><option value="csv">CSV (opens in Excel)</option>' +
       '<option value="json">JSON</option></select><p>' +
-      ['members','payments','plans','groups','settlements','wins','referrals'].map(k =>
-        '<button type="button" class="secondary" data-export="' + k + '">' + k + '</button>').join('') + '</p>' +
+      [['members','Members'],['payments','Payments'],['plans','Plans'],['groups','Groups'],['settlements','Settlements'],['wins','Lucky Draw Wins'],['referrals','Referrals']].map(k =>
+        '<button type="button" class="secondary" data-export="' + k[0] + '">' + k[1] + '</button>').join('') + '</p>' +
       '<h3>Email Full Backup</h3><form id="backupForm"><label>Backup Email</label>' +
       '<input name="email" type="email" placeholder="owner@gmail.com">' +
       '<button type="submit">Email Backup</button></form></div>';
@@ -580,7 +616,7 @@ async function showTab(tab) {
       '<button type="button" class="small secondary" id="copyPortal3">Copy Link</button></p></div>';
     const f = $('brandForm');
     ['name','ownerName','schemeName','logoUrl','color','upiId','payeeName','bankName','supportPhone','whatsapp','phone',
-     'address','city','state','pincode','gst','pan','rateUnit'].forEach(k => { if (f.elements[k]) f.elements[k].value = tenant[k] || ''; });
+     'address','city','state','pincode','gst','pan','rateUnit'].forEach(k => { if (f.elements[k]) f.elements[k].value = k === 'color' ? (tenant[k] || '#c2410c') : (k === 'logoUrl' && String(tenant[k] || '').startsWith('file:') ? '' : (tenant[k] || '')); });
     const pur = String(tenant.ratePurity || tenant.purity || '22');
     f.elements.purity.value = ['22','24','18'].includes(pur) ? pur : 'custom';
     f.elements.customPurity.value = pur;
@@ -602,8 +638,8 @@ async function showTab(tab) {
       '<input id="auditSearch" placeholder="Actor / action / details"><div id="auditList" style="margin-top:12px"></div></div>';
     const render = () => { const list = all.filter(a => !query || JSON.stringify(a).toLowerCase().includes(query));
       $('auditList').innerHTML = table(['Date','Actor','Action','Details'],
-        pageSlice(list, page, 15).map(a => '<tr>' + td('Date', esc(String(a.createdAt || '').slice(0,19).replace('T',' '))) +
-          td('Actor', esc(a.actor)) + td('Action', esc(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
+        pageSlice(list, page, 15).map(a => '<tr>' + td('Date', fmtDate(a.createdAt)) +
+          td('Actor', esc(a.actor)) + td('Action', humanize(a.action)) + td('Details', esc(a.details)) + '</tr>').join('')) +
         pagerHtml('audit', page, list.length, 15);
       bindPager('audit', (p) => { page = p; render(); }); };
     render();
@@ -631,7 +667,7 @@ function bindQueue(all) {
     const t = (all || []).find(x => x.id === b.dataset.editTx); if (!t) return;
     const box = showModal('<h3>Edit Payment — ' + esc(t.accountCode || '') + '</h3><form id="editTxForm"><div class="row">' +
       field('Amount ₹','amount','number') + field('Month No.','month','number') + field('Gold Rate','rate','number') +
-      selectField('Status','status',['pending','reviewed','approved','rejected']) + '</div>' +
+      selectField('Status','status',[['pending','Pending'],['reviewed','Reviewed'],['approved','Approved'],['rejected','Rejected']]) + '</div>' +
       '<p><button type="submit">Save Payment</button><button type="button" class="secondary" onclick="hideModal()">Cancel</button></p></form>');
     const f = box.querySelector('#editTxForm');
     f.elements.amount.value = t.amount || ''; f.elements.month.value = t.month || '';
@@ -654,7 +690,7 @@ async function memberDetail(id) {
         td('Rate', esc(t.rateApplied || '-')) + td('Purity', purityLabel(t) || '-') +
         td('Grams', esc(t.bookedGrams || '-')) + td('Status', badge(t.status)) + '</tr>').join('')) +
       (wins.length ? '<h4>Lucky Draw Wins</h4>' + table(['Month','Date','Prize','Action'], wins.map(w =>
-        '<tr>' + td('Month', esc(w.winMonth)) + td('Date', esc(w.winDate)) + td('Prize', money(w.prizeAmount)) +
+        '<tr>' + td('Month', esc(w.winMonth)) + td('Date', fmtDate(w.winDate)) + td('Prize', money(w.prizeAmount)) +
         td('Action','<button type="button" class="small danger" data-del-win="' + esc(w.id) + '">Delete Win</button>') + '</tr>').join('')) : '') +
       '<p>' + (pb.member.photoUrl ? '<button type="button" class="secondary" data-mfile="' + esc(pb.member.photoUrl) + '">Photo</button>' : '') +
       (pb.member.docUrl ? '<button type="button" class="secondary" data-mfile="' + esc(pb.member.docUrl) + '">ID Document</button>' : '') +
@@ -675,7 +711,7 @@ function editMember(id) {
   const box = showModal('<h3>Edit Member — ' + esc(m.accountCode) + '</h3><form id="editMemberForm"><div class="row">' +
     field('Name','name','text') + field('Phone','phone','tel') + field('Email','email','email') +
     field('Monthly Amount','monthlyAmount','number') + field('Nominee Name','nomineeName','text') +
-    selectField('Status','status',['active','inactive','settled','closed-early']) + '</div>' +
+    selectField('Status','status',[['active','Active'],['inactive','Inactive'],['settled','Settled'],['closed-early','Closed early']]) + '</div>' +
     '<label><input type="checkbox" name="resetMpin" style="width:auto"> Reset MPIN (customer sets a new one with email OTP)</label>' +
     '<p><button type="submit">Save</button><button type="button" class="secondary" onclick="hideModal()">Cancel</button></p></form>');
   const f = box.querySelector('#editMemberForm');
