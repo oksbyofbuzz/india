@@ -36,7 +36,7 @@
 <div class="card"><p class="greeting" id="greeting"></p>
 <h2 id="memberTitle" style="margin:6px 0"></h2><p class="muted" id="memberMeta"></p>
 <p id="purityLine"></p>
-<label>Switch Account</label><select id="accountSwitch"></select>
+<div id="switchWrap"><label>Switch Account</label><select id="accountSwitch"></select></div>
 <div class="grid" style="margin-top:14px">
 <div class="card"><div class="muted">Paid</div><div class="stat" id="stPaid"></div></div>
 <div class="card"><div class="muted" id="gramsLabel">Booked Gold</div><div class="stat" id="stGrams"></div></div>
@@ -44,27 +44,33 @@
 <div class="card"><div class="muted">Draw Status</div><div class="stat" id="stWin" style="font-size:24px"></div></div>
 </div></div>
 
-<div class="card" style="margin-top:16px"><h3>Pay Installment</h3>
-<p class="muted">Payment goes straight to the jeweller's UPI. Pay, then submit the UTR; the jeweller will verify and approve it.</p>
+<div class="card no-print" style="margin-top:16px"><h3>Pay Installment</h3>
+<p class="muted">Payment goes straight to the jeweller's UPI. Tap the button when you are ready to pay — the payment QR code with the amount filled in will appear then.</p>
+<p><button type="button" id="openPayBtn">Pay Installment</button></p>
+<div id="payArea" class="hidden">
 <div id="payAccounts"></div>
 <p>Jeweller UPI: <b id="jewellerUpi"></b></p>
 <p><a class="btn" id="upiPayBtn" href="#">Pay via UPI App</a>
 <button type="button" class="secondary" id="copyUpi">Copy UPI ID</button>
 <button type="button" class="secondary" id="copyPayString">Copy Payment String</button></p>
+<div class="pay-qr" id="qrBox"></div>
+<label class="qr-string-label">Payment String (for copy-paste, if scanning is not possible)</label>
 <div class="qr-text" id="qrText"></div>
 <form id="payForm"><div class="row">
 <div><label>Month No.</label><input name="month" type="number" min="1" value="1" required></div>
 <div><label>UTR / Reference No.</label><input name="utr" maxlength="40" required></div></div>
 <label>Payment Screenshot (optional, auto-compressed)</label><input name="screenshot" type="file" accept="image/*,application/pdf">
-<button type="submit">Submit Payment Proof</button></form></div>
+<button type="submit">Submit Payment Proof</button></form>
+<p><button type="button" class="secondary" id="closePayBtn">Close Payment</button></p>
+</div></div>
 
 <div class="card" style="margin-top:16px"><h3>Passbook</h3><div id="passbookTable"></div>
 <p><button type="button" class="secondary" id="printBtn">Print / Detailed Statement</button>
 <button type="button" class="secondary" id="tncBtn">Scheme Terms & Conditions</button></p></div>
 
-<div class="card" style="margin-top:16px"><h3>Lucky Draw Wins</h3><div id="winsBox"></div></div>
+<div class="card no-print" style="margin-top:16px"><h3>Lucky Draw Wins</h3><div id="winsBox"></div></div>
 
-<div class="grid" style="margin-top:16px">
+<div class="grid no-print" style="margin-top:16px">
 <div class="card"><h3>Gold Settlement Request</h3>
 <form id="settleForm"><label>Note</label><textarea name="note" placeholder="Maturity / early settlement request"></textarea>
 <button type="submit">Request Settlement</button></form></div>
@@ -75,7 +81,7 @@
 </div>
 </section>
 </main>
-<footer><span data-cfg="footerText"></span><br>
+<footer><span data-cfg="footerText">OKS — Ofbuzz Kitty System by OfBuzz Technology. Made for Indian jewellers.</span><br>
 <div class="support-row"><a class="btn secondary small" data-cfg-demo href="tel:+917827201014">Book a Demo</a><a class="btn secondary small" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></div></footer>
 <script src="oks.js"></script>
 <script>
@@ -89,7 +95,7 @@ else api('publicTenant', { slug }).then(d => { tenant = d.tenant; applyTenant();
 function applyTenant() { if (!tenant) return;
   $('shopName').textContent = tenant.schemeName || tenant.name;
   $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Customer Passbook') + '</small>';
-  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) $('shopLogo').src = tenant.logoUrl;
+  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) { $('shopLogo').src = tenant.logoUrl; $('shopLogo').dataset.tenantLogo = '1'; }
   if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
     document.documentElement.style.setProperty('--brand', tenant.color);
     document.documentElement.style.setProperty('--brand2', tenant.color); }
@@ -140,48 +146,79 @@ async function openPortal(memberId) {
   $('memberTitle').textContent = current.name + ' · ' + current.accountCode;
   const plan = passbook.plan || {};
   $('memberMeta').textContent = (plan.name || '') + ' · Joining: ' + (current.joinDate || '-') +
-    ' · ' + money(current.monthlyAmount) + '/month · ' + (current.status || '');
+    ' · ' + money(current.monthlyAmount) + '/month · ' + humanize(current.status || '');
   const purity = plan.purity || plan.ratePurity || tenant.ratePurity || tenant.purity || '';
   const unit = plan.rateUnit || tenant.rateUnit || '';
   $('purityLine').innerHTML = purity ? 'Gold purity: <b>' + esc(purity) + 'kt</b>' +
     (unit ? ' · Rate basis: <b>per ' + esc(unit === '1g' ? 'gram' : '10g') + '</b>' : '') : '';
   $('gramsLabel').textContent = 'Booked Gold' + (purity ? ' (' + purity + 'kt)' : '');
+  $('switchWrap').classList.toggle('hidden', accounts.length < 2);
   $('accountSwitch').innerHTML = accounts.map(a => '<option value="' + esc(a.id) + '"' + (a.id === current.id ? ' selected' : '') + '>' +
     esc(a.accountCode) + ' — ' + esc(a.name) + ' (' + money(a.monthlyAmount) + '/month)</option>').join('');
-  $('stPaid').textContent = money(passbook.stats.paidAmount) + ' (' + passbook.stats.paidCount + ')';
+  $('stPaid').textContent = money(passbook.stats.paidAmount) + ' · ' + passbook.stats.paidCount + ' paid';
   $('stGrams').textContent = passbook.stats.bookedGrams + ' g' + (purity ? ' · ' + purity + 'kt' : '');
   $('stMaturity').textContent = money(passbook.totalMaturityValue);
   $('stWin').textContent = passbook.stats.winCount ? passbook.stats.winCount + 'x Lucky Draw Winner' : 'Non-Winner';
-  $('jewellerUpi').textContent = tenant.upiId || '-';
   $('payAccounts').innerHTML = accounts.map(a =>
     '<label><input type="checkbox" class="payAcct" value="' + esc(a.id) + '" data-amount="' + esc(a.monthlyAmount) + '"' +
     (a.id === current.id ? ' checked' : '') + ' style="width:auto"> ' + esc(a.accountCode) + ' — ' + money(a.monthlyAmount) + '</label>').join('');
-  updateUpi();
   document.querySelectorAll('.payAcct').forEach(c => c.onchange = updateUpi);
+  closePayArea();
   const txs = passbook.stats.transactions || [];
   $('passbookTable').innerHTML = table(['Month','Amount','UTR','Rate','Purity','Grams','Status','Date'],
     txs.map(t => '<tr>' + td('Month', esc(t.month)) + td('Amount', money(t.allocationAmount || t.amount)) +
       td('UTR', esc(t.utr)) + td('Rate', esc(t.rateApplied || '-') + (t.rateUnit ? ' /' + esc(t.rateUnit) : '')) +
       td('Purity', (t.purity || t.ratePurity || purity) ? esc(t.purity || t.ratePurity || purity) + 'kt' : '-') +
       td('Grams', esc(t.bookedGrams || '-')) + td('Status', badge(t.status)) +
-      td('Date', esc(String(t.createdAt || '').slice(0, 10))) + '</tr>').join(''));
+      td('Date', fmtDate(t.createdAt)) + '</tr>').join(''));
   const wins = passbook.stats.wins || [];
   $('winsBox').innerHTML = wins.length ? table(['Month','Date','Prize'],
-    wins.map(w => '<tr>' + td('Month', esc(w.winMonth)) + td('Date', esc(w.winDate)) + td('Prize', money(w.prizeAmount)) + '</tr>').join(''))
+    wins.map(w => '<tr>' + td('Month', esc(w.winMonth)) + td('Date', fmtDate(w.winDate)) + td('Prize', money(w.prizeAmount)) + '</tr>').join(''))
     : emptyState('No lucky draw win recorded yet. Best of luck!');
 }
 function selectedAllocations(month) {
   return [...document.querySelectorAll('.payAcct:checked')].map(c => ({ memberId: c.value, month, amount: Number(c.dataset.amount) }));
 }
+/* UPI/QR appear only after the member taps Pay Installment. The UPI ID is
+   fetched from the server at that moment; passbook home shows neither. */
+let payDetails = null, payOpen = false;
+function closePayArea() {
+  payOpen = false; payDetails = null; payString = '';
+  $('payArea').classList.add('hidden');
+  $('openPayBtn').classList.remove('hidden');
+  $('jewellerUpi').textContent = '';
+  $('upiPayBtn').href = '#';
+  showPaymentQrMessage('qrBox', 'Your payment QR code will appear here when you tap Pay Installment.');
+  $('qrText').textContent = '';
+}
+$('openPayBtn').onclick = async (ev) => {
+  busy(ev.target, true, 'Opening payment…');
+  try {
+    payDetails = await api('paymentDetails', {}, TOKEN);
+    payOpen = true;
+    $('payArea').classList.remove('hidden');
+    $('openPayBtn').classList.add('hidden');
+    $('jewellerUpi').textContent = payDetails.upiId || '-';
+    updateUpi();
+    $('payArea').scrollIntoView({ behavior:'smooth', block:'nearest' });
+  } catch (e) { payDetails = null; statusMsg(e.message, 'err'); }
+  busy(ev.target, false);
+};
+$('closePayBtn').onclick = () => closePayArea();
 function updateUpi() {
+  if (!payOpen || !payDetails) { payString = ''; return; }
   const total = selectedAllocations(1).reduce((s, a) => s + a.amount, 0);
-  payString = upiLink(tenant.upiId, tenant.payeeName || tenant.name, total, 'OKS ' + current.accountCode);
-  $('upiPayBtn').href = payString;
-  $('upiPayBtn').textContent = 'Pay ' + money(total) + ' via UPI App';
-  $('qrText').textContent = payString;
+  payString = total > 0
+    ? upiLink(payDetails.upiId, payDetails.payeeName, total, 'OKS ' + current.accountCode)
+    : '';
+  $('upiPayBtn').href = payString || '#';
+  setBtnLabel($('upiPayBtn'), total > 0 ? 'Pay ' + money(total) + ' via UPI App' : 'Select an Account to Pay');
+  if (payString) showPaymentQr('qrBox', payString, total);
+  else showPaymentQrMessage('qrBox', 'Select at least one account above to see the payment QR code.');
+  $('qrText').textContent = payString || 'Select at least one account above.';
 }
 $('accountSwitch').onchange = (ev) => openPortal(ev.target.value).catch(e => statusMsg(e.message, 'err'));
-$('copyUpi').onclick = () => copyText(tenant.upiId || '', 'UPI ID copied');
+$('copyUpi').onclick = () => { if (payDetails) copyText(payDetails.upiId, 'UPI ID copied'); };
 $('copyPayString').onclick = () => copyText(payString, 'Payment string copied');
 $('payForm').onsubmit = async (ev) => { ev.preventDefault();
   const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Submitting…');
