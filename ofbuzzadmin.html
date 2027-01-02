@@ -50,6 +50,42 @@
 <button type="button" class="secondary" id="couponRefresh">Refresh Coupons</button></p></form>
 <div id="couponList" style="margin-top:12px"></div></div>
 
+<div class="card" style="margin-top:16px"><h3>Advertisement Banners — Customer and Jeweller Portals</h3>
+<p class="muted">Run your own OfBuzz advertisement, or another brand's advertisement, as a 21:9 banner slider. Customer portal ads and jeweller portal ads are separate. The poster image stays clean — no text is written over it. Your line of text appears below the banner. Tapping the banner opens the click link in a new tab. Only you can manage advertisements from here; jewellers and customers only see them.</p>
+<div class="ad-warning"><span><b>Jewellery industry ads cannot run on OKS.</b> Jewellers use this system for their own customers, so a jewellery brand ad would break their trust and jewellers would stop using OKS. The system will refuse to save a jewellery category ad.</span></div>
+<p class="muted"><b>Banner image size: 2100 x 900 pixels is best (21:9 ratio).</b> The same ratio is kept on every phone and computer screen. Use a clear, premium poster image. Do not write your message inside the form text over the poster — write it in the "Text below the banner" field.</p>
+<form id="adForm"><input type="hidden" name="id"><div class="row">
+<div><label>Advertisement Name (only for your list) *</label><input name="title" maxlength="120" placeholder="e.g. Brand X — Diwali offer" required></div>
+<div><label>Where will it show? *</label><select name="placement">
+<option value="customer">Customer Portal (passbook)</option>
+<option value="jeweller">Jeweller Portal (dashboard)</option></select></div>
+<div><label>Category *</label><select name="category" id="adCategory"></select></div>
+<div><label>Banner Image Link (2100 x 900 best) *</label><input name="imageUrl" maxlength="1000" placeholder="https://example.com/banner-2100x900.jpg"></div>
+<div><label>Text Below the Banner</label><input name="caption" maxlength="200" placeholder="One clear line, shown below the poster"></div>
+<div><label>Click Link / CTA URL (opens in a new tab)</label><input name="ctaUrl" maxlength="1000" placeholder="https://example.com/offer"></div>
+<div><label>Start Date</label><input name="startDate" type="date"></div>
+<div><label>How Many Days Will It Run?</label><input name="durationDays" type="number" min="1" max="3650" step="1" placeholder="e.g. 7, 15 or 30">
+<div class="ad-day-chips">
+<button type="button" class="secondary small" data-ad-days="7">7 days</button>
+<button type="button" class="secondary small" data-ad-days="15">15 days</button>
+<button type="button" class="secondary small" data-ad-days="30">30 days</button>
+<button type="button" class="secondary small" data-ad-days="">No end date</button>
+</div></div>
+<div><label>End Date (built automatically, you can change it)</label><input name="endDate" type="date"></div>
+<div><label>Order in Slider (1 shows first)</label><input name="sortOrder" type="number" step="1" value="1"></div>
+<div><label>Status</label><select name="active">
+<option value="yes">On — show it</option><option value="no">Off — hide it</option></select></div>
+</div>
+<p class="muted" id="adDateNote"></p>
+<div class="ad-preview-wrap"><b>Preview — exactly how it will look</b>
+<div id="adPreview" class="ad-slot"></div>
+<p class="ad-preview-note">Check the preview before saving. The small "Ad" label sits in the corner; your text stays below the poster.</p></div>
+<p><button type="submit">Save Advertisement</button>
+<button type="button" class="secondary" id="adPreviewBtn">Refresh Preview</button>
+<button type="button" class="secondary" id="adClear">Clear Form</button>
+<button type="button" class="secondary" id="adRefresh">Refresh Advertisements</button></p></form>
+<div id="adList" style="margin-top:12px"></div></div>
+
 <div class="card" style="margin-top:16px"><h3>Jewellers</h3>
 <div class="row"><div><label>Search</label><input id="search" placeholder="Business / owner / email / slug / city"></div>
 <div><label>Status Filter</label><select id="statusFilter"><option value="">All</option>
@@ -117,10 +153,10 @@ async function openPanel() {
     if (String(val).length > 90) { f.elements.longValue.value = val; f.elements.value.value = ''; }
     else { f.elements.value.value = val || ''; f.elements.longValue.value = ''; }
     f.scrollIntoView({ behavior:'smooth' }); statusMsg('Setting loaded: ' + b.dataset.preset); });
-  await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit(), loadStorage()]);
+  await Promise.all([loadTenants(), loadCoupons(), loadAds(), loadSettings(), loadAudit(), loadStorage()]);
 }
 $('refreshAll').onclick = async (ev) => { busy(ev.target, true, 'Refreshing…');
-  try { await loadPublicConfig(); await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit()]);
+  try { await loadPublicConfig(); await Promise.all([loadTenants(), loadCoupons(), loadAds(), loadSettings(), loadAudit()]);
     statusMsg('Dashboard refreshed.', 'ok'); } catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
 async function masterExport(format, btn) { busy(btn, true, 'Exporting…');
   try { const d = await api('superExport', { format }, TOKEN);
@@ -174,7 +210,7 @@ function tenantRow(t, inQueue) {
         esc(t.pendingCouponPercent) + '% off) · Original ' + money(t.pendingOriginalAmount) +
         ' · Discount -' + money(t.pendingDiscountAmount) + ' · Payable ' + money(t.pendingAmount) : '')
     : (t.subscriptionPeriod ? '<br>' + humanize(t.subscriptionPeriod) + ', ' +
-      (Number(t.groupLimit) > 0 ? esc(t.groupLimit) + ' group(s)' : 'unlimited groups') : '');
+      (Number(t.groupLimit) > 0 ? esc(t.groupLimit) + ' group(s)' : 'group plan as approved') : '');
   return '<tr>' + td('Jeweller','<b>' + esc(t.name) + '</b><br>' + esc(t.ownerName || '') +
       (t.city ? '<br>' + esc(t.city) + (t.state ? ', ' + esc(t.state) : '') : '')) +
     td('Slug', esc(t.slug)) + td('Email', esc(t.email) + (t.phone ? '<br>' + esc(t.phone) : '')) +
@@ -224,8 +260,8 @@ function bindTenantButtons() {
   document.querySelectorAll('[data-edit-sub]').forEach(b => b.onclick = async () => {
     const t = tenants.find(x => x.id === b.dataset.editSub); if (!t) return;
     const r1 = await askModal('Edit group limit — ' + t.name,
-      'Current limit: ' + (Number(t.groupLimit) > 0 ? t.groupLimit + ' group(s)' : 'unlimited') +
-      '. Type the new limit. Type 0 for unlimited.',
+      'Current limit: ' + (Number(t.groupLimit) > 0 ? t.groupLimit + ' group(s)' : 'no limit set') +
+      '. Type the new limit. Type 0 to clear the limit.',
       { yes:'Next', input:true, inputLabel:'Group limit (0 = unlimited)',
         inputValue: String(Number(t.groupLimit) || 0) });
     if (!r1.ok) return;
@@ -396,6 +432,186 @@ $('couponClear').onclick = () => { const f = $('couponForm'); f.reset();
   f.elements.id.value = ''; f.elements.maxUses.value = '0'; statusMsg('Coupon form cleared.'); };
 $('couponRefresh').onclick = () => loadCoupons().catch(e => statusMsg(e.message, 'err'));
 
+
+/* ---------- advertisement banners (OfBuzz admin only) ---------- */
+let ads = [], adToday = '', editingAd = null;
+$('adCategory').innerHTML = AD_CATEGORIES.map(c =>
+  '<option value="' + esc(c[0]) + '">' + esc(c[1]) + '</option>').join('');
+function adFormEl() { return $('adForm'); }
+function adLocalToday() { return new Date().toISOString().slice(0, 10); }
+function adSyncDates(source) {
+  const f = adFormEl();
+  const start = f.elements.startDate.value || adToday || adLocalToday();
+  if (source === 'end') {
+    const dur = adDurationFor(start, f.elements.endDate.value);
+    f.elements.durationDays.value = dur == null ? '' : dur;
+  } else if (f.elements.durationDays.value) {
+    if (!f.elements.startDate.value) f.elements.startDate.value = start;
+    f.elements.endDate.value = adEndDateFor(start, f.elements.durationDays.value);
+  } else if (source === 'days') {
+    f.elements.endDate.value = '';
+  }
+  const dur = Number(f.elements.durationDays.value) || 0;
+  const end = f.elements.endDate.value;
+  $('adDateNote').textContent = dur && end
+    ? 'This ad will run for ' + dur + ' day(s): ' + fmtDate(start) + ' to ' +
+      fmtDate(end) + '. After ' + fmtDate(end) + ' it stops by itself and leaves the slider.'
+    : end ? 'This ad will stop by itself after ' + fmtDate(end) + '.'
+    : 'No end date: this ad keeps running until you switch it off or delete it.';
+}
+function adPreview() {
+  const f = formData(adFormEl());
+  const isDefault = !!(editingAd && editingAd.isDefault && !f.imageUrl.trim());
+  const ad = { id: 'preview', imageUrl: f.imageUrl.trim(), ctaUrl: f.ctaUrl.trim(),
+    caption: f.caption.trim() || 'Your text will appear here, below the banner.',
+    isDefault: isDefault || !f.imageUrl.trim() };
+  createAdSlider($('adPreview'), [ad], { track: false });
+}
+function adResetForm() {
+  const f = adFormEl();
+  f.reset(); f.elements.id.value = ''; f.elements.sortOrder.value = '1';
+  f.elements.startDate.value = adToday || adLocalToday();
+  f.elements.durationDays.value = ''; f.elements.endDate.value = '';
+  editingAd = null;
+  adSyncDates('days'); adPreview();
+}
+async function loadAds() {
+  skeleton($('adList'), 2);
+  const d = await api('superAds', {}, TOKEN);
+  ads = d.ads || []; adToday = d.today || adLocalToday();
+  if (!adFormEl().elements.startDate.value)
+    adFormEl().elements.startDate.value = adToday;
+  adSyncDates('init'); adPreview();
+  renderAds();
+}
+function adStatusText(a) {
+  if (a.status === 'live') return a.daysLeft != null
+    ? 'Live · ' + a.daysLeft + ' day(s) left' : 'Live · no end date';
+  if (a.status === 'scheduled') return 'Scheduled · starts in ' + a.startsInDays + ' day(s)';
+  if (a.status === 'expired') return 'Finished (date over)';
+  return 'Off';
+}
+function renderAds() {
+  if (!ads.length) {
+    $('adList').innerHTML = emptyState('No advertisements yet. Create your first advertisement above.');
+    return;
+  }
+  $('adList').innerHTML = table(
+    ['Banner','Advertisement','Shows On','Dates','Views','Clicks','Status','Action'],
+    ads.map(a => '<tr>' +
+      td('Banner', a.imageUrl
+        ? '<img class="ad-thumb" src="' + esc(a.imageUrl) + '" alt="">'
+        : '<span class="ad-thumb-default">OfBuzz</span>') +
+      td('Advertisement', '<b>' + esc(a.title) + '</b><br><span class="muted">' +
+        esc(adCategoryLabel(a.category)) + (a.isDefault ? ' · Default banner' : '') +
+        '</span>' + (a.caption ? '<br>' + esc(a.caption) : '') +
+        (a.ctaUrl ? '<br><a href="' + esc(a.ctaUrl) + '" target="_blank" rel="noopener noreferrer">Open click link</a>' : '')) +
+      td('Shows On', a.placement === 'customer' ? 'Customer Portal' : 'Jeweller Portal') +
+      td('Dates', 'Start: ' + (a.startDate ? fmtDate(a.startDate) : '-') +
+        '<br>End: ' + (a.endDate ? fmtDate(a.endDate) : 'No end date') +
+        (a.durationDays ? '<br>Runs: ' + esc(a.durationDays) + ' day(s)' : '') +
+        '<br><b>' + esc(adStatusText(a)) + '</b>') +
+      td('Views', esc(Number(a.views || 0).toLocaleString('en-IN'))) +
+      td('Clicks', esc(Number(a.clicks || 0).toLocaleString('en-IN'))) +
+      td('Status', badge(a.status === 'live' ? 'active' : a.status)) +
+      td('Action', '<button type="button" class="small secondary" data-edit-ad="' + esc(a.id) + '">Edit</button>' +
+        '<button type="button" class="small ' + (a.active ? 'danger' : 'secondary') +
+        '" data-toggle-ad="' + esc(a.id) + '">' + (a.active ? 'Switch Off' : 'Switch On') + '</button>' +
+        '<button type="button" class="small danger" data-delete-ad="' + esc(a.id) + '">Delete</button>') +
+      '</tr>').join(''));
+  document.querySelectorAll('[data-edit-ad]').forEach(b => b.onclick = () => {
+    const a = ads.find(x => x.id === b.dataset.editAd); if (!a) return;
+    editingAd = a;
+    const f = adFormEl();
+    f.elements.id.value = a.id; f.elements.title.value = a.title;
+    f.elements.placement.value = a.placement;
+    f.elements.category.value = a.category || 'other';
+    f.elements.imageUrl.value = a.imageUrl || '';
+    f.elements.caption.value = a.caption || '';
+    f.elements.ctaUrl.value = a.ctaUrl || '';
+    f.elements.startDate.value = a.startDate || adToday || adLocalToday();
+    f.elements.durationDays.value = a.durationDays || '';
+    f.elements.endDate.value = a.endDate || '';
+    f.elements.sortOrder.value = a.sortOrder || 1;
+    f.elements.active.value = a.active ? 'yes' : 'no';
+    adSyncDates('init'); adPreview();
+    f.scrollIntoView({ behavior:'smooth' });
+    statusMsg('Editing advertisement: ' + a.title + '. Change the details and tap Save Advertisement.');
+  });
+  document.querySelectorAll('[data-toggle-ad]').forEach(b => b.onclick = async () => {
+    const a = ads.find(x => x.id === b.dataset.toggleAd); if (!a) return;
+    const toActive = !a.active;
+    const r = await askModal(toActive ? 'Switch this advertisement on?' : 'Switch this advertisement off?',
+      a.title + ' — ' + (a.placement === 'customer' ? 'Customer Portal' : 'Jeweller Portal') +
+      (toActive ? '. It will show in the slider on its dates.' : '. It will leave the slider at once.'),
+      { yes: toActive ? 'Switch On' : 'Switch Off', danger: !toActive });
+    if (!r.ok) return;
+    try {
+      const d = await api('superAdStatus', { id: a.id, active: toActive }, TOKEN);
+      ads = d.ads || ads; renderAds();
+      statusMsg('Advertisement ' + (toActive ? 'switched on.' : 'switched off.'), 'ok');
+      loadAudit();
+    } catch (e) { statusMsg(e.message, 'err'); }
+  });
+  document.querySelectorAll('[data-delete-ad]').forEach(b => b.onclick = async () => {
+    const a = ads.find(x => x.id === b.dataset.deleteAd); if (!a) return;
+    const r = await askModal('Delete this advertisement?',
+      a.title + ' — it will leave the slider and this list at once. ' +
+      'Views so far: ' + Number(a.views || 0).toLocaleString('en-IN') +
+      ', clicks: ' + Number(a.clicks || 0).toLocaleString('en-IN') + '.',
+      { yes:'Delete Advertisement', danger:true });
+    if (!r.ok) return;
+    try {
+      const d = await api('superDeleteAd', { id: a.id }, TOKEN);
+      ads = d.ads || []; renderAds();
+      if (editingAd && editingAd.id === a.id) adResetForm();
+      statusMsg('Advertisement deleted.', 'ok');
+      loadAudit();
+    } catch (e) { statusMsg(e.message, 'err'); }
+  });
+}
+adFormEl().addEventListener('input', (ev) => {
+  const name = ev.target.name;
+  if (name === 'startDate' || name === 'durationDays') adSyncDates('days');
+  else if (name === 'endDate') adSyncDates('end');
+  if (name === 'category' && ev.target.value === 'jewellery')
+    statusMsg('Jewellery industry ads cannot run on OKS. Please choose a different category.', 'err');
+  adPreview();
+});
+document.querySelectorAll('[data-ad-days]').forEach(b => b.onclick = () => {
+  const f = adFormEl();
+  f.elements.durationDays.value = b.dataset.adDays;
+  if (!f.elements.startDate.value) f.elements.startDate.value = adToday || adLocalToday();
+  adSyncDates('days'); adPreview();
+});
+$('adPreviewBtn').onclick = () => { adSyncDates('init'); adPreview();
+  statusMsg('Preview updated. This is exactly how the banner will look.'); };
+$('adClear').onclick = () => { adResetForm(); statusMsg('Advertisement form cleared.'); };
+$('adRefresh').onclick = () => loadAds().catch(e => statusMsg(e.message, 'err'));
+adFormEl().onsubmit = async (ev) => { ev.preventDefault();
+  const f = formData(ev.target);
+  if (f.category === 'jewellery') {
+    statusMsg('Jewellery industry ads cannot run on OKS. Jewellers use this system for their own customers, so a jewellery brand ad would break their trust. Please choose a different category.', 'err');
+    return;
+  }
+  if (!f.imageUrl.trim() && !(editingAd && editingAd.isDefault)) {
+    statusMsg('Please add the banner image link. Best size is 2100 x 900 pixels (21:9).', 'err');
+    ev.target.elements.imageUrl.focus(); return;
+  }
+  const btn = ev.target.querySelector('button[type=submit]'); busy(btn, true, 'Saving…');
+  try {
+    const d = await api('superSaveAd', { id: f.id || '', title: f.title,
+      placement: f.placement, category: f.category, imageUrl: f.imageUrl.trim(),
+      caption: f.caption.trim(), ctaUrl: f.ctaUrl.trim(),
+      startDate: f.startDate || '', durationDays: f.durationDays === '' ? '' : Number(f.durationDays),
+      endDate: f.endDate || '', sortOrder: Number(f.sortOrder) || 0,
+      active: f.active }, TOKEN);
+    ads = d.ads || ads; renderAds();
+    statusMsg('Advertisement saved: ' + (d.ad ? d.ad.title + ' — ' + adStatusText(d.ad) : ''), 'ok');
+    adResetForm();
+    loadAudit();
+  } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
+
 async function loadSettings() {
   skeleton($('settingsList'), 3);
   try {
@@ -455,5 +671,5 @@ function renderAudit() {
 }
 $('auditSearch').oninput = () => { aPage = 1; renderAudit(); };
 if (sessionStorage.getItem(TOKEN)) openPanel().catch(() => sessionStorage.removeItem(TOKEN));
-window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadCoupons(), loadSettings(), loadAudit(), loadStorage()]); };
+window.OKS_REFRESH = async () => { await loadPublicConfig(); if (!$('panel').classList.contains('hidden')) await Promise.all([loadTenants(), loadCoupons(), loadAds(), loadSettings(), loadAudit(), loadStorage()]); };
 </script></body></html>
