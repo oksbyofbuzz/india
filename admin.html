@@ -4,7 +4,7 @@
 <title>Jeweller Panel — OKS</title><link rel="stylesheet" href="oks.css"></head>
 <body>
 <div class="announce hidden" data-cfg-announcement></div>
-<header class="top"><div class="brandwrap"><img id="shopLogo" data-cfg-logo alt="Shop logo">
+<header class="top"><div class="brandwrap"><img id="shopLogo" data-shop-logo alt="Shop logo">
 <div class="brand" id="brand"><span data-cfg="brandName">OKS</span><small>Jeweller Panel</small></div></div>
 <nav><a href="index.html">Home</a>
 <button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
@@ -56,14 +56,12 @@ async function openPanel() {
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => gotoTab(b.dataset.tab));
   $('bottomNav').innerHTML = BOTTOM.map(x => '<button type="button" data-btab="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('');
   document.querySelectorAll('#bottomNav button').forEach(b => b.onclick = () => gotoTab(b.dataset.btab));
-  await refreshLists(); gotoTab('Dashboard');
+  const listsReady = refreshLists(); gotoTab('Dashboard'); await listsReady;
 }
 function applyTenant() { if (!tenant) return;
   $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Jeweller Panel') + '</small>';
-  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) { $('shopLogo').src = tenant.logoUrl; $('shopLogo').dataset.tenantLogo = '1'; }
-  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
-    document.documentElement.style.setProperty('--brand', tenant.color);
-    document.documentElement.style.setProperty('--brand2', tenant.color); }
+  applyShopLogo(tenant);
+  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) applyBrandColor(tenant.color);
   $('greeting').textContent = greeting(tenant.ownerName || (user && user.name) || '');
   $('greetingSub').textContent = tenant.name + (tenant.schemeName ? ' · ' + tenant.schemeName : '') +
     (tenant.ratePurity || tenant.purity ? ' · ' + (tenant.ratePurity || tenant.purity) + 'kt' : '');
@@ -75,7 +73,7 @@ function gotoTab(tab) { currentTab = tab;
   showTab(tab).catch(e => { $('tabBody').innerHTML = '<div class="card">' + emptyState(e.message) +
     '<p style="text-align:center"><button type="button" class="secondary" onclick="gotoTab(currentTab)">Retry</button></p></div>'; });
 }
-let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
+let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null, subPayOpen = false;
 function renderSubBanner() { if (!tenant) return;
   const active = tenant.subscriptionStatus === 'active' && new Date(tenant.subscriptionExpiry) > new Date();
   const pending = tenant.pendingUtr;
@@ -91,10 +89,10 @@ function renderSubBanner() { if (!tenant) return;
     '<div class="plan-picker">' +
     '<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly">' +
     '<span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span>' +
-    '<span class="po-note">per group, billed every month</span></label>' +
+    '<span class="po-note" id="monthlyNote">per group, billed every month</span></label>' +
     '<label class="plan-option selected" data-period-option="yearly"><input type="radio" name="subPeriod" value="yearly" checked>' +
-    '<span class="po-name">Yearly</span><span class="po-price" id="yearlyPrice">Loading…</span>' +
-    '<span class="po-note">per group, billed every year</span></label></div>' +
+    '<span class="po-name">Yearly</span><span class="best-value-badge po-badge hidden" id="yearlyBadge">Best Value</span><span class="po-price" id="yearlyPrice">Loading…</span>' +
+    '<span class="po-note" id="yearlyNote">per group, billed every year</span></label></div>' +
     '<label>Total groups you need</label><input id="groupCount" type="number" min="1" max="500" value="' +
     esc(Math.max(1, Number(tenant.subscriptionGroups) || Number(tenant.groupLimit) || 1)) + '" inputmode="numeric">' +
     '<div class="calc-line"><span id="calcText">Loading price…</span><b id="payAmount"></b></div>' +
@@ -126,6 +124,8 @@ function renderSubBanner() { if (!tenant) return;
     payLoading = false; updateCalc();
   };
   $('subDetails').addEventListener('toggle', (ev) => {
+    subPayOpen = !!ev.target.open;
+    setAdsHidden('jewellerAds', subPayOpen);
     if (ev.target.open) loadPayDetails();
     else { payDetails = null; payLink = ''; updateCalc(); } });
   couponCtrl = bindCouponBox('renew', { tokenKey: TOKEN,
@@ -144,12 +144,10 @@ function renderSubBanner() { if (!tenant) return;
     const checking = !!(couponCtrl && couponCtrl.isChecking());
     subAmount = unit == null || checking ? null
       : applied ? Number(applied.payableAmount) : unit * subGroups;
+    updatePlanPickerNotes();
     $('calcText').textContent = unit == null ? 'Loading price from settings…'
       : checking ? 'Checking your coupon…'
-      : applied ? money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod + ' = ' +
-          money(applied.originalAmount) + ' - coupon ' + applied.couponCode + ' ' +
-          applied.discountPercent + '% off (' + money(applied.discountAmount) + ')'
-      : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
+      : pricingCalcText({ period: subPeriod, groups: subGroups, unit, applied, m, y });
     $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
       : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
     payLink = !payDetails || subAmount == null || subAmount === 0 ? ''
@@ -201,9 +199,10 @@ function renderSubBanner() { if (!tenant) return;
     catch (e) { statusMsg(e.message, 'err'); } busy(r, false); };
 }
 async function refreshLists() {
-  try { plans = (await api('listPlans', { pageSize:200 }, TOKEN)).items || [];
-    groups = (await api('listGroups', { pageSize:200 }, TOKEN)).items || [];
-    members = (await api('listMembers', { pageSize:200 }, TOKEN)).items || [];
+  try { const [p, g, m] = await Promise.all([
+      api('listPlans', { pageSize:200 }, TOKEN), api('listGroups', { pageSize:200 }, TOKEN),
+      api('listMembers', { pageSize:200 }, TOKEN)]);
+    plans = p.items || []; groups = g.items || []; members = m.items || [];
   } catch (e) { plans = groups = members = []; }
 }
 function planOptions(sel) { return plans.map(p => '<option value="' + esc(p.id) + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.name) + '</option>').join(''); }
@@ -250,7 +249,8 @@ async function showTab(tab) {
           '</div><div class="bar' + (i % 2 ? ' goldbar' : '') + '" style="height:' + Math.max(3, v[1] / max * 72) +
           '%"></div><div class="bar-label">' + esc(v[0]) + '</div></div>').join('') + '</div></div>';
     }
-    body.innerHTML = '<div class="grid">' + cards.map(x =>
+    body.innerHTML = '<div id="jewellerAds" class="ad-slot hidden"></div>' +
+      '<div class="grid">' + cards.map(x =>
       '<div class="card"><div class="muted">' + esc(x[0]) + '</div><div class="stat">' + esc(x[1] == null ? 0 : x[1]) + '</div></div>').join('') +
       '</div>' + chart +
       '<div class="card" style="margin-top:16px"><h3>Quick Actions</h3><p>' +
@@ -260,6 +260,7 @@ async function showTab(tab) {
       '<button type="button" class="secondary" data-go="Overdue">Overdue</button>' +
       '<button type="button" class="secondary" data-go="Audit">Audit Log</button></p></div>';
     body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => gotoTab(b.dataset.go));
+    mountAds('jewellerAds', 'jeweller').then(() => setAdsHidden('jewellerAds', subPayOpen));
   }
   else if (tab === 'Plans') {
     await refreshLists(); let page = 1, query = '';
@@ -340,7 +341,7 @@ async function showTab(tab) {
     const gUsed = groups.filter(g => g.status !== 'archived').length;
     body.innerHTML = '<div class="card"><h3>Create Group</h3>' +
       '<p class="muted">' + (gLimit ? 'Your plan allows <b>' + gLimit + ' group(s)</b> and you are using <b>' + gUsed + '</b>.'
-        : 'Your plan has <b>unlimited groups</b>.') + ' Members are unlimited.' +
+        : 'Your group plan is active as approved by OfBuzz.') + ' Members are unlimited.' +
       (gLimit && gUsed >= gLimit ? ' To add more groups, renew or upgrade from the subscription banner above, or tap Support.' : '') + '</p>' +
       '<form id="groupForm"><div class="row">' +
       field('Group Name','name','text',true) + field('Group Number','number','number') + field('Notes','notes','text') +
@@ -566,9 +567,9 @@ async function showTab(tab) {
       catch (e) { statusMsg(e.message, 'err'); } };
   }
   else if (tab === 'Settlements') {
-    await refreshLists();
-    const req = await api('settlementRequests', { pageSize:500 }, TOKEN);
-    const hist = await api('settlementHistory', { pageSize:500 }, TOKEN);
+    const [, req, hist] = await Promise.all([refreshLists(),
+      api('settlementRequests', { pageSize:500 }, TOKEN),
+      api('settlementHistory', { pageSize:500 }, TOKEN)]);
     let rPage = 1, hPage = 1;
     body.innerHTML = '<div class="card"><h3>Process Settlement / Early Closure</h3><form id="settleForm"><div class="row">' +
       '<div><label>Member</label><select name="memberId">' + memberOptions() + '</select></div>' +
@@ -629,7 +630,7 @@ async function showTab(tab) {
       field('Jewellery Name','name','text') + field('Owner Name','ownerName','text') +
       field('Scheme Name','schemeName','text') + field('Logo Image URL','logoUrl','url') +
       '<div><label>Logo Upload (instead of a URL)</label><input type="file" name="logo" accept="image/*"></div>' +
-      field('Brand Colour','color','color') + field('Your UPI ID','upiId','text') +
+      field('Brand Colour','color','color') + '<div><small class="muted">Very light colours are darkened automatically so buttons and text stay readable.</small></div>' + field('Your UPI ID','upiId','text') +
       field('Payee Name','payeeName','text') + field('Bank Name','bankName','text') +
       field('Support Phone','supportPhone','tel') + field('WhatsApp','whatsapp','tel') +
       field('Mobile','phone','tel') + field('Address','address','text') +
@@ -641,7 +642,8 @@ async function showTab(tab) {
       '<button type="button" class="small secondary" id="copyPortal3">Copy Link</button></p></div>';
     const f = $('brandForm');
     ['name','ownerName','schemeName','logoUrl','color','upiId','payeeName','bankName','supportPhone','whatsapp','phone',
-     'address','city','state','pincode','gst','pan','rateUnit'].forEach(k => { if (f.elements[k]) f.elements[k].value = k === 'color' ? (tenant[k] || '#c2410c') : (k === 'logoUrl' && String(tenant[k] || '').startsWith('file:') ? '' : (tenant[k] || '')); });
+     'address','city','state','pincode','gst','pan','rateUnit'].forEach(k => { if (f.elements[k]) f.elements[k].value = k === 'color' ? accessibleBrandColor(tenant[k] || '#c2410c') : (k === 'logoUrl' && String(tenant[k] || '').startsWith('file:') ? '' : (tenant[k] || '')); });
+    f.elements.color.addEventListener('input', () => applyBrandColor(f.elements.color.value));
     const pur = String(tenant.ratePurity || tenant.purity || '22');
     f.elements.purity.value = ['22','24','18'].includes(pur) ? pur : 'custom';
     f.elements.customPurity.value = pur;
