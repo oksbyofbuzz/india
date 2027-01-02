@@ -49,7 +49,7 @@
 
 <section class="grid" style="margin-top:18px">
 <div class="card" id="pricing"><h2>Simple Pricing</h2><div class="price" data-cfg-price><span class="price-loading">Loading price…</span></div>
-<p class="muted" data-cfg="pricingNote">Priced per group. Choose monthly or yearly billing and the number of groups you need. Unlimited members in every plan.</p>
+<p class="muted" data-cfg="pricingNote">Priced per group, with unlimited members in every group. Yearly billing is the best value. The portal goes live after OfBuzz approval.</p>
 <p><a class="btn" href="#signup">Start Your Portal</a>
 <a class="btn secondary" data-cfg-demo href="tel:+917827201014">Book a Demo</a>
 <a class="btn secondary" data-cfg-support href="mailto:ofbuzztechnologycare@gmail.com">Support</a></p></div>
@@ -86,7 +86,8 @@
 <div><label>WhatsApp Number</label><input name="whatsapp" inputmode="numeric" maxlength="10"></div>
 <div><label>Email OTP *</label><input name="otp" inputmode="numeric" maxlength="6" placeholder="Send OTP first"></div>
 </div><p><button type="button" class="secondary" id="sendOtp">Send OTP to Email</button>
-<span class="muted">The OTP will arrive by email — please also check your spam folder.</span></p></div>
+<span class="muted">The OTP arrives by email and is valid for 10 minutes — please also check Spam and Promotions.</span></p>
+<p class="otp-info hidden" id="otpInfo" role="status"></p></div>
 
 <div class="wstep hidden" data-step="3"><h3>Step 3 · Address & Business</h3><div class="row">
 <div><label>Shop Address *</label><input name="address" maxlength="300"></div>
@@ -107,7 +108,8 @@
 <div class="wstep hidden" data-step="4"><h3>Step 4 · Branding, UPI & Gold Rate</h3><div class="row">
 <div><label>Shop Logo (image, optional)</label><input name="logo" type="file" accept="image/*">
 <small class="muted" id="logoNote">The logo appears on the customer passbook.</small></div>
-<div><label>Brand Colour</label><input name="color" type="color" value="#c2410c"></div>
+<div><label>Brand Colour</label><input name="color" type="color" value="#c2410c">
+<small class="muted">Very light colours are darkened automatically so buttons and text stay readable.</small></div>
 <div><label>Your UPI ID (installments arrive here) *</label><input name="upiId" placeholder="yourshop@okhdfcbank"></div>
 <div><label>Payee Name (name shown in UPI apps)</label><input name="payeeName" maxlength="120"></div>
 <div><label>Bank Name (optional)</label><input name="bankName" maxlength="120"></div>
@@ -156,8 +158,8 @@
 <p id="portalInfo"></p>
 <div class="row"><div class="card"><h3>Choose your plan</h3>
 <div class="plan-picker" id="planPicker">
-<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly"><span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span><span class="po-note">per group, billed every month</span></label>
-<label class="plan-option selected" data-period-option="yearly"><input type="radio" name="subPeriod" value="yearly" checked><span class="po-name">Yearly</span><span class="po-price" id="yearlyPrice">Loading…</span><span class="po-note">per group, billed every year</span></label>
+<label class="plan-option" data-period-option="monthly"><input type="radio" name="subPeriod" value="monthly"><span class="po-name">Monthly</span><span class="po-price" id="monthlyPrice">Loading…</span><span class="po-note" id="monthlyNote">per group, billed every month</span></label>
+<label class="plan-option selected" data-period-option="yearly"><input type="radio" name="subPeriod" value="yearly" checked><span class="po-name">Yearly</span><span class="best-value-badge po-badge hidden" id="yearlyBadge">Best Value</span><span class="po-price" id="yearlyPrice">Loading…</span><span class="po-note" id="yearlyNote">per group, billed every year</span></label>
 </div>
 <label>How many groups do you need?</label>
 <input id="groupCount" type="number" min="1" max="500" value="1" inputmode="numeric">
@@ -215,6 +217,7 @@ form.elements.name.addEventListener('input', () => {
 form.elements.slug.addEventListener('input', () => { form.elements.slug.dataset.touched = '1';
   $('slugPreview').textContent = form.elements.slug.value || 'your-shop'; });
 $('puritySel').onchange = () => $('customPurityWrap').classList.toggle('hidden', $('puritySel').value !== 'custom');
+form.elements.color.addEventListener('input', () => applyBrandColor(form.elements.color.value));
 
 /* draft save/resume (no password/otp/file) */
 const DRAFT_KEY = 'oks_onboard_draft';
@@ -223,14 +226,22 @@ function saveDraft() { const d = formData(form); delete d.password; delete d.pas
   $('draftNote').textContent = 'Draft saved on this device · ' + new Date().toLocaleTimeString('en-IN'); }
 function loadDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
   Object.keys(d).forEach(k => { if (form.elements[k] && form.elements[k].type !== 'file') form.elements[k].value = d[k]; });
-  if (Object.keys(d).length) { $('draftNote').textContent = 'Saved draft resumed. Please enter your password and OTP again.';
+  const meaningful = ['ownerName','name','slug','email','phone','whatsapp','address','city','state','pincode','upiId','schemeName','logoUrl']
+    .some(k => String(d[k] || '').trim());
+  if (meaningful) { $('draftNote').textContent = 'Saved draft resumed. Please enter your password and OTP again.';
     $('slugPreview').textContent = form.elements.slug.value || 'your-shop';
     $('customPurityWrap').classList.toggle('hidden', $('puritySel').value !== 'custom'); }
 } catch (e) {} }
 form.addEventListener('input', saveDraft);
 $('clearDraft').onclick = async () => { const r = await askModal('Clear the draft?', 'The saved onboarding draft will be removed from this device.', { yes:'Clear Draft', danger:true });
-  if (r.ok) { localStorage.removeItem(DRAFT_KEY); form.reset(); applyTemplate('11+1'); goStep(1); statusMsg('Draft cleared.'); } };
+  if (r.ok) { localStorage.removeItem(DRAFT_KEY); form.reset(); delete form.elements.slug.dataset.touched;
+    $('slugPreview').textContent = 'your-shop'; $('draftNote').textContent = '';
+    const oi = $('otpInfo'); if (oi) { oi.textContent = ''; oi.classList.add('hidden'); }
+    $('customPurityWrap').classList.add('hidden'); applyTemplate('11+1', true);
+    localStorage.removeItem(DRAFT_KEY); applyBrandColor(form.elements.color.value || '#c2410c');
+    goStep(1); statusMsg('Draft cleared.'); } };
 loadDraft();
+if (form.elements.color.value) applyBrandColor(form.elements.color.value);
 
 /* wizard navigation + validation */
 let wizardStarted = false;
@@ -245,7 +256,15 @@ function goStep(n) { step = Math.min(6, Math.max(1, n));
   if (step === 6) renderReview();
   if (wizardStarted) $('signup').scrollIntoView({ behavior:'smooth', block:'start' });
   wizardStarted = true; }
-function markBad(el, msg) { el.classList.add('invalid'); statusMsg(msg); el.focus(); return false; }
+function markBad(el, msg) { el.classList.add('invalid');
+  let err = el.parentNode && el.parentNode.querySelector(':scope > .field-error');
+  if (!err && el.parentNode) { err = document.createElement('span'); err.className = 'field-error'; el.after(err); }
+  if (err) err.textContent = msg;
+  statusMsg(msg); el.focus(); el.scrollIntoView({ block:'center' }); return false; }
+form.addEventListener('input', (ev) => { const el = ev.target;
+  if (el.classList) el.classList.remove('invalid');
+  const err = el.parentNode && el.parentNode.querySelector(':scope > .field-error');
+  if (err) err.remove(); });
 function validateStep(n) {
   document.querySelectorAll('.invalid').forEach(e => e.classList.remove('invalid'));
   const f = form.elements;
@@ -293,11 +312,29 @@ function renderReview() { const d = formData(form);
 }
 goStep(1);
 
-$('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.trim();
+$('sendOtp').onclick = async (ev) => { const email = form.elements.email.value.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { markBad(form.elements.email, 'Please enter a valid email first.'); return; }
-  busy(ev.target, true, 'Sending…');
-  try { await api('signupOtp', { email }); statusMsg('OTP sent to your email.', 'ok'); }
-  catch (e) { statusMsg(e.message, 'err'); } busy(ev.target, false); };
+  const hint = emailTypoHint(email);
+  if (hint && ev.target.dataset.typoConfirmed !== email) {
+    ev.target.dataset.typoConfirmed = email;
+    const info = $('otpInfo');
+    info.textContent = 'Please check your email spelling: ' + email + ' — did you mean @' + hint +
+      '? Correct it if needed, or tap Send OTP again if this email is right.';
+    info.classList.remove('hidden');
+    markBad(form.elements.email, 'Email spelling check: did you mean @' + hint + '?');
+    return;
+  }
+  busy(ev.target, true, 'Sending OTP…');
+  try {
+    const resp = await api('signupOtp', { email });
+    const info = $('otpInfo');
+    info.textContent = otpSentText(resp, email);
+    info.classList.remove('hidden');
+    statusMsg('OTP sent to ' + ((resp && resp.emailMasked) || maskEmail(email)) + '.', 'ok');
+    busy(ev.target, false);
+    startResendTimer(ev.target, (resp && resp.resendAfterSeconds) || 60, 'Resend OTP to Email');
+    form.elements.otp.focus();
+  } catch (e) { busy(ev.target, false); statusMsg(e.message, 'err'); } };
 
 let subPeriod = 'yearly', subGroups = 1, subAmount = null, couponCtrl = null;
 /* Payment UPI/QR appear only on this final step, after the details are
@@ -329,12 +366,10 @@ function updatePayScreen() {
   const checking = !!(couponCtrl && couponCtrl.isChecking());
   subAmount = unit == null || checking ? null
     : applied ? Number(applied.payableAmount) : unit * subGroups;
+  updatePlanPickerNotes();
   $('calcText').textContent = unit == null ? 'Loading price from settings…'
     : checking ? 'Checking your coupon…'
-    : applied ? money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod + ' = ' +
-        money(applied.originalAmount) + ' - coupon ' + applied.couponCode + ' ' +
-        applied.discountPercent + '% off (' + money(applied.discountAmount) + ')'
-    : money(unit) + ' x ' + subGroups + ' group(s), ' + subPeriod;
+    : pricingCalcText({ period: subPeriod, groups: subGroups, unit, applied, m, y });
   $('payAmount').innerHTML = checking ? spinnerHtml('Checking')
     : subAmount == null ? spinnerHtml('Loading') : money(subAmount);
   payString = !payDetails || subAmount == null || subAmount === 0 ? ''
