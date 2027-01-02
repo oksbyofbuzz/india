@@ -4,7 +4,7 @@
 <title>Customer Passbook — OKS</title><link rel="stylesheet" href="oks.css"></head>
 <body>
 <div class="announce hidden" data-cfg-announcement></div>
-<header class="top"><div class="brandwrap"><img id="shopLogo" data-cfg-logo alt="Shop logo">
+<header class="top"><div class="brandwrap"><img id="shopLogo" data-shop-logo alt="Shop logo">
 <div class="brand" id="brand"><span data-cfg="brandName">OKS</span><small>Customer Passbook</small></div></div>
 <nav><a href="index.html">OKS Home</a>
 <button type="button" class="small secondary" id="pageRefresh" data-icon="refresh">Refresh</button>
@@ -23,7 +23,7 @@
 <p><button type="submit">Open Passbook</button>
 <button type="button" class="secondary" id="forgotBtn">Forgot MPIN — Email OTP</button>
 <button type="button" class="secondary" id="changePhone1">Change Phone</button></p></form>
-<form id="otpForm" class="hidden"><label>Email OTP</label><input name="otp" inputmode="numeric" maxlength="6" required>
+<form id="otpForm" class="hidden"><p class="otp-info hidden" id="custOtpInfo" role="status"></p><label>Email OTP</label><input name="otp" inputmode="numeric" maxlength="6" required>
 <label>New 6-Digit MPIN</label><input name="mpin" type="password" inputmode="numeric" maxlength="6" required>
 <label>Confirm MPIN</label><input name="mpin2" type="password" inputmode="numeric" maxlength="6" required>
 <p><button type="submit">Set MPIN & Open</button>
@@ -43,6 +43,8 @@
 <div class="card"><div class="muted">Maturity Value</div><div class="stat" id="stMaturity"></div></div>
 <div class="card"><div class="muted">Draw Status</div><div class="stat" id="stWin" style="font-size:24px"></div></div>
 </div></div>
+
+<div id="customerAds" class="ad-slot no-print hidden"></div>
 
 <div class="card no-print" style="margin-top:16px"><h3>Pay Installment</h3>
 <p class="muted">Payment goes straight to the jeweller's UPI. Tap the button when you are ready to pay — the payment QR code with the amount filled in will appear then.</p>
@@ -95,10 +97,8 @@ else api('publicTenant', { slug }).then(d => { tenant = d.tenant; applyTenant();
 function applyTenant() { if (!tenant) return;
   $('shopName').textContent = tenant.schemeName || tenant.name;
   $('brand').innerHTML = esc(tenant.name) + '<small>' + esc(tenant.schemeName || 'Customer Passbook') + '</small>';
-  if (tenant.logoUrl && !String(tenant.logoUrl).startsWith('file:')) { $('shopLogo').src = tenant.logoUrl; $('shopLogo').dataset.tenantLogo = '1'; }
-  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) {
-    document.documentElement.style.setProperty('--brand', tenant.color);
-    document.documentElement.style.setProperty('--brand2', tenant.color); }
+  applyShopLogo(tenant);
+  if (/^#[0-9a-fA-F]{6}$/.test(tenant.color || '')) applyBrandColor(tenant.color);
   document.title = (tenant.schemeName || tenant.name) + ' — Customer Passbook';
 }
 function resetToPhone() { $('loginForm').classList.add('hidden'); $('otpForm').classList.add('hidden');
@@ -111,10 +111,17 @@ $('checkForm').onsubmit = async (ev) => { ev.preventDefault();
   try { const d = await api('customerCheck', { slug, phone });
     if (!d.found) { statusMsg('No account was found for this mobile number. Please contact your jeweller.'); return; }
     if (d.hasMpin) $('loginForm').classList.remove('hidden');
-    else { await api('customerOtp', { slug, phone }); $('otpForm').classList.remove('hidden'); statusMsg('OTP sent to your email.', 'ok'); }
+    else { const resp = await api('customerOtp', { slug, phone }); showOtpSent(resp); }
   } catch (e) { statusMsg(e.message, 'err'); } busy(btn, false); };
-async function sendOtp() { await api('customerOtp', { slug, phone });
-  $('otpForm').classList.remove('hidden'); statusMsg('OTP sent to your email.', 'ok'); }
+function showOtpSent(resp) {
+  $('otpForm').classList.remove('hidden');
+  const info = $('custOtpInfo');
+  info.textContent = otpSentText(resp, '');
+  info.classList.remove('hidden');
+  statusMsg('OTP sent to ' + ((resp && resp.emailMasked) || 'your email') + '.', 'ok');
+  startResendTimer($('resendBtn'), (resp && resp.resendAfterSeconds) || 60, 'Resend OTP');
+}
+async function sendOtp() { const resp = await api('customerOtp', { slug, phone }); showOtpSent(resp); }
 $('forgotBtn').onclick = () => sendOtp().catch(e => statusMsg(e.message, 'err'));
 $('resendBtn').onclick = () => sendOtp().catch(e => statusMsg(e.message, 'err'));
 $('loginForm').onsubmit = async (ev) => { ev.preventDefault();
@@ -141,6 +148,7 @@ async function openPortal(memberId) {
   passbook = d.passbook; accounts = d.accounts; tenant = passbook.tenant; current = passbook.member;
   applyTenant();
   $('loginCard').classList.add('hidden'); $('portal').classList.remove('hidden');
+  mountAds('customerAds', 'customer');
   $('logout').classList.remove('hidden');
   $('greeting').textContent = greeting(current.name);
   $('memberTitle').textContent = current.name + ' · ' + current.accountCode;
@@ -184,6 +192,7 @@ function selectedAllocations(month) {
 let payDetails = null, payOpen = false;
 function closePayArea() {
   payOpen = false; payDetails = null; payString = '';
+  setAdsHidden('customerAds', false);
   $('payArea').classList.add('hidden');
   $('openPayBtn').classList.remove('hidden');
   $('jewellerUpi').textContent = '';
@@ -196,6 +205,7 @@ $('openPayBtn').onclick = async (ev) => {
   try {
     payDetails = await api('paymentDetails', {}, TOKEN);
     payOpen = true;
+    setAdsHidden('customerAds', true);
     $('payArea').classList.remove('hidden');
     $('openPayBtn').classList.add('hidden');
     $('jewellerUpi').textContent = payDetails.upiId || '-';
